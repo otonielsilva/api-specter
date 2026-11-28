@@ -219,7 +219,7 @@ func (e *Executor) do(ctx context.Context, op contract.Operation, path string) *
 			continue
 		}
 		if param.In == contract.ParamInHeader {
-			r.Header.Set(param.Name, e.createRamdomValue(param.Schema))
+			r.Header.Set(param.Name, e.createRandomValue(param.Schema))
 		}
 		if param.In == contract.ParamInQuery {
 			slog.Debug("skipping query parameter", "name", param.Name)
@@ -258,6 +258,6 @@ func minimalJSON(schema *contract.Schema) ([]byte, error) {
 	return json.Marshal(value)
 }
 
-func (e *Executor) createRamdomValue(_ *contract.Schema) string {
+func (e *Executor) createRandomValue(_ *contract.Schema) string {
 	return "Dummyvalue"
 }

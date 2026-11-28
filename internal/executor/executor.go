@@ -87,7 +87,8 @@ func New(cfg Config) *Executor {
 //     operations that depend on this one can use them;
 //  6. hand the exchange (request and response) to every oracle and collect
 //     the findings;
-//  7. stop when Config.Budget requests were sent or ctx is cancelled.
+//  7. stop when Config.Budget requests were sent or ctx is cancelled. Only a
+//     request that went out costs budget: a skipped operation does not.
 //
 // A failed request is not a failed run: transport errors and non-2xx
 // responses are exchanges for the oracles to judge. Run returns an error
@@ -114,11 +115,21 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 	producers := extract(p)
 	pool := NewPool()
 
+	// sent counts the requests that went out, for Config.Budget.
+	sent := 0
+
 	for _, id := range p.Order {
 		// Stop when the run is cancelled; otherwise every remaining request
 		// would fail and be reported as a finding.
 		if err := ctx.Err(); err != nil {
 			return findings, fmt.Errorf("executor: %w", err)
+		}
+
+		// The budget is spent: stop and return what was found so far. Reaching
+		// it is how a bounded run ends, not an error.
+		if e.cfg.Budget > 0 && sent >= e.cfg.Budget {
+			slog.Debug("budget spent, stopping", "budget", e.cfg.Budget)
+			break
 		}
 
 		operator := p.Operations[id]
@@ -152,6 +163,13 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 		}
 
 		exchange := e.do(ctx, op, path)
+
+		// Only a request that was built and handed to the client costs budget,
+		// even when the transport then failed. An operation skipped before this
+		// point, or whose body could not be built, costs nothing.
+		if exchange.Request != nil {
+			sent++
+		}
 		if exchange.Err != nil {
 			// Not fatal: a transport error or a timeout is an exchange, and
 			// the oracles judge it like any other.

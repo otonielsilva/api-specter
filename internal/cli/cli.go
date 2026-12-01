@@ -11,6 +11,11 @@ import (
 // a different exit code than runtime failures.
 var ErrUsage = errors.New("usage error")
 
+// ErrFindings reports that the run finished and found something. main maps
+// it to its own exit code and prints nothing, because the report is already
+// on stdout.
+var ErrFindings = errors.New("findings reported")
+
 // Run executes specter with the given arguments (without the program name).
 // It takes its context and writers explicitly so tests can drive it without
 // starting a process.

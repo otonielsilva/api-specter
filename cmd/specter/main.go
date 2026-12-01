@@ -22,6 +22,8 @@ func main() {
 		return
 	case errors.Is(err, cli.ErrUsage):
 		os.Exit(2)
+	case errors.Is(err, cli.ErrFindings):
+		os.Exit(3)
 	default:
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

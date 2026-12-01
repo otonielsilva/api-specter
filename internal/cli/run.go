@@ -138,6 +138,10 @@ func runCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		fmt.Fprintf(stdout, "%s: %s: %s\n", f.Oracle, f.Operation, f.Message)
 	}
 
+	if len(findings) > 0 {
+		return fmt.Errorf("run: %d findings: %w", len(findings), ErrFindings)
+	}
+
 	return nil
 }
 

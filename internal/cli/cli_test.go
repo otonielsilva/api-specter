@@ -218,6 +218,23 @@ func TestRunCmd(t *testing.T) {
 	t.Cleanup(srv.Close)
 	target := srv.URL
 
+	// This server answers with the status the contract documents for each
+	// method, so the run ends without a finding.
+	documented := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/healthz":
+			w.WriteHeader(http.StatusNoContent)
+			return
+		case r.Method == http.MethodPost && !strings.HasSuffix(r.URL.Path, "/restock"):
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{"id":1}`))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(documented.Close)
+
 	tests := []struct {
 		name       string
 		args       []string
@@ -242,10 +259,11 @@ func TestRunCmd(t *testing.T) {
 		{name: "missing plan file", args: []string{"--plan", missing + ".json", "--base-url", testBaseURL}, wantErr: fs.ErrNotExist},
 		{name: "plan is not json", args: []string{"--plan", badPlan, "--base-url", testBaseURL}, wantAnyErr: true},
 		{name: "missing spec file", args: []string{"--plan", zooPlan, "--base-url", testBaseURL, "--spec", missing + ".yaml"}, wantErr: fs.ErrNotExist},
-		{name: "zoo plan", args: []string{"--plan", zooPlan, "--base-url", target}, wantStdout: "operations"},
-		{name: "random seed is printed", args: []string{"--plan", zooPlan, "--base-url", target}, wantStdout: "seed "},
-		{name: "--seed is printed back", args: []string{"--plan", zooPlan, "--base-url", target, "--seed", "42"}, wantStdout: "seed 42"},
-		{name: "--budget is printed back", args: []string{"--plan", zooPlan, "--base-url", target, "--budget", "50"}, wantStdout: "budget 50"},
+		{name: "zoo plan", args: []string{"--plan", zooPlan, "--base-url", target}, wantErr: ErrFindings, wantStdout: "operations"},
+		{name: "random seed is printed", args: []string{"--plan", zooPlan, "--base-url", target}, wantErr: ErrFindings, wantStdout: "seed "},
+		{name: "--seed is printed back", args: []string{"--plan", zooPlan, "--base-url", target, "--seed", "42"}, wantErr: ErrFindings, wantStdout: "seed 42"},
+		{name: "--budget is printed back", args: []string{"--plan", zooPlan, "--base-url", target, "--budget", "50"}, wantErr: ErrFindings, wantStdout: "budget 50"},
+		{name: "no finding", args: []string{"--plan", zooPlan, "--base-url", documented.URL}, wantStdout: "operations"},
 	}
 
 	for _, tt := range tests {

@@ -33,17 +33,20 @@ func TestBoundaries(t *testing.T) {
 		{
 			name:   "minimum only keeps the magic values above it (zoo age)",
 			schema: integer(ptr(1.0), nil),
-			want:   ints(1, 2, 127, 128, 255, 256, 32767, 32768, 65535, 65536, math.MaxInt32, math.MaxInt32+1),
+			want:   ints(1, 2, 127, 128, 255, 256, 32767, 32768, 65535, 65536, math.MaxInt32, math.MaxInt32+1, math.MaxInt64),
 		},
 		{
 			name:   "maximum only",
 			schema: integer(nil, ptr(100.0)),
-			want:   ints(-1, 0, 1, 99, 100),
+			want:   ints(math.MinInt32-1, math.MinInt32, math.MinInt16-1, math.MinInt16, math.MinInt8-1, math.MinInt8, -1, 0, 1, 99, 100),
 		},
 		{
 			name:   "no bounds returns every magic value",
 			schema: integer(nil, nil),
-			want:   ints(-1, 0, 1, 127, 128, 255, 256, 32767, 32768, 65535, 65536, math.MaxInt32, math.MaxInt32+1),
+			want: ints(
+				math.MinInt32-1, math.MinInt32, math.MinInt16-1, math.MinInt16, math.MinInt8-1, math.MinInt8,
+				-1, 0, 1, 127, 128, 255, 256, 32767, 32768, 65535, 65536, math.MaxInt32, math.MaxInt32+1, math.MaxInt64,
+			),
 		},
 		{
 			name:   "min and max edges, no duplicates",
@@ -70,6 +73,22 @@ func TestBoundaries(t *testing.T) {
 			schema: integer(ptr(-10.0), ptr(-5.0)),
 			want:   ints(-10, -9, -6, -5),
 		},
+		{name: "maximum beyond int64 adds no candidate", schema: integer(nil, ptr(1e19)), want: ints(
+			math.MinInt32-1, math.MinInt32, math.MinInt16-1, math.MinInt16, math.MinInt8-1, math.MinInt8,
+			-1, 0, 1, 127, 128, 255, 256, 32767, 32768, 65535, 65536, math.MaxInt32, math.MaxInt32+1, math.MaxInt64,
+		)},
+		// float64(math.MaxInt64) is 2^63, which is already out of range for int64.
+		{name: "maximum written as MaxInt64 adds no candidate", schema: integer(nil, ptr(float64(math.MaxInt64))), want: ints(
+			math.MinInt32-1, math.MinInt32, math.MinInt16-1, math.MinInt16, math.MinInt8-1, math.MinInt8,
+			-1, 0, 1, 127, 128, 255, 256, 32767, 32768, 65535, 65536, math.MaxInt32, math.MaxInt32+1, math.MaxInt64,
+		)},
+		{name: "minimum below int64 adds no candidate", schema: integer(ptr(-1e19), nil), want: ints(
+			math.MinInt32-1, math.MinInt32, math.MinInt16-1, math.MinInt16, math.MinInt8-1, math.MinInt8,
+			-1, 0, 1, 127, 128, 255, 256, 32767, 32768, 65535, 65536, math.MaxInt32, math.MaxInt32+1, math.MaxInt64,
+		)},
+		// No int64 is at least 1e19 or at most -1e19, so there is nothing to return.
+		{name: "minimum above int64 is an error", schema: integer(ptr(1e19), nil), wantErr: true},
+		{name: "maximum below int64 is an error", schema: integer(nil, ptr(-1e19)), wantErr: true},
 
 		// errors, same rules as minimalInteger
 		{name: "nil schema is an error", schema: nil, wantErr: true},

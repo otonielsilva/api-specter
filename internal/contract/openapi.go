@@ -186,6 +186,16 @@ func convertSchema(s *openapi3.Schema, memo map[*openapi3.Schema]*Schema) *Schem
 		out.MinProperties = &v
 	}
 
+	// MinItems is plain uint64 in kin, so 0 and "unset" are the same.
+	if s.MinItems > 0 {
+		v := s.MinItems
+		out.MinItems = &v
+	}
+	if s.MaxItems != nil {
+		v := *s.MaxItems
+		out.MaxItems = &v
+	}
+
 	if len(s.Properties) > 0 {
 		out.Properties = make(map[string]*Schema, len(s.Properties))
 		for name, ref := range s.Properties {

@@ -70,6 +70,46 @@ func TestConvertSchema(t *testing.T) {
 			},
 		},
 		{
+			name: "minItems and maxItems",
+			build: func() *openapi3.Schema {
+				return openapi3.NewArraySchema().WithMinItems(2).WithMaxItems(5)
+			},
+			check: func(t *testing.T, got *Schema) {
+				if got.MinItems == nil || *got.MinItems != 2 {
+					t.Errorf("MinItems = %v, want 2", got.MinItems)
+				}
+				if got.MaxItems == nil || *got.MaxItems != 5 {
+					t.Errorf("MaxItems = %v, want 5", got.MaxItems)
+				}
+			},
+		},
+
+		{
+			name:  "minItems zero is unset",
+			build: openapi3.NewArraySchema,
+			check: func(t *testing.T, got *Schema) {
+				if got.MinItems != nil {
+					t.Errorf("MinItems = %d, want nil", *got.MinItems)
+				}
+				if got.MaxItems != nil {
+					t.Errorf("MaxItems = %d, want nil", *got.MaxItems)
+				}
+			},
+		},
+
+		{
+			name: "maxItems zero is a real limit",
+			build: func() *openapi3.Schema {
+				return openapi3.NewArraySchema().WithMaxItems(0)
+			},
+			check: func(t *testing.T, got *Schema) {
+				if got.MaxItems == nil || *got.MaxItems != 0 {
+					t.Errorf("MaxItems = %v, want 0", got.MaxItems)
+				}
+			},
+		},
+
+		{
 			name:  "minProperties zero is unset",
 			build: openapi3.NewObjectSchema,
 			check: func(t *testing.T, got *Schema) {

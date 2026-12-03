@@ -107,6 +107,12 @@ type Schema struct {
 	// counting the required ones. Nil means no minimum. Only used when Type is
 	// SchemaTypeObject.
 	MinProperties *uint64
+	// MinItems is the minimum number of elements of an array. Nil means no
+	// minimum. Only used when Type is SchemaTypeArray.
+	MinItems *uint64
+	// MaxItems is the maximum number of elements of an array. Nil means
+	// unbounded. Only used when Type is SchemaTypeArray.
+	MaxItems *uint64
 	// MinLength is the minimum length of a string. Nil means unbounded.
 	MinLength *uint64
 	// MaxLength is the maximum length of a string. Nil means unbounded.

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/otonielsilva/api-specter/internal/contract"
 )
@@ -34,22 +35,34 @@ const (
 	maxInt64Float = 1 << 63    // the first float64 that no longer fits in an int64
 )
 
-// Boundaries returns the values at the edges of what s accepts, in ascending
-// order and without duplicates. Only valid values are returned: the edges of
-// the schema (minimum, its neighbour, the neighbour of maximum, maximum) and the
-// edges of common types that fall inside the schema's range. Integers and
-// numbers are handled; a string returns nil for now and other types an error.
+// Boundaries returns the values at the edges of what s accepts. Only valid
+// values are returned, in ascending order (or length) and without duplicates.
+//
+//   - integer and number: the bounds, their neighbours and the edges of common
+//     types that fall inside the range.
+//   - string and array: the lengths minimum, minimum+1, maximum-1 and maximum.
+//   - an enum: its values, whatever the type, as Minimal does.
+//
+// A string with a pattern or a format returns nil, because a string of a given
+// length cannot be built to match it. So does an array without items.
 func Boundaries(s *contract.Schema) ([]any, error) {
 	if s == nil {
 		return nil, errors.New("generator: nil schema")
 	}
+	// An enum lists the only values allowed, whatever the type.
+	if len(s.Enum) > 0 {
+		return slices.Clone(s.Enum), nil
+	}
+
 	switch s.Type {
 	case contract.SchemaTypeInteger:
 		return boundaryInteger(s)
 	case contract.SchemaTypeNumber:
 		return boundaryNumber(s)
 	case contract.SchemaTypeString:
-		return nil, nil
+		return boundaryString(s)
+	case contract.SchemaTypeArray:
+		return boundaryArray(s)
 	default:
 		return nil, errors.New("generator: unsupported type")
 	}
@@ -137,3 +150,89 @@ func boundaryInteger(s *contract.Schema) ([]any, error) {
 
 // fitsInt64 reports whether x can be converted to an int64.
 func fitsInt64(x float64) bool { return x >= minInt64Float && x < maxInt64Float }
+
+// maxGeneratedItems caps the length of a generated array, as maxGeneratedLength
+// does for a string.
+const maxGeneratedItems = 1 << 10
+
+// boundaryString returns strings of the edge lengths of s, made of "a" as
+// minimalString is.
+func boundaryString(s *contract.Schema) ([]any, error) {
+	// A string of a given length cannot be built to match a pattern or format.
+	if s.Pattern != "" || s.Format != "" {
+		return nil, nil
+	}
+
+	lengths, err := boundaryLengths("string", s.MinLength, s.MaxLength, maxGeneratedLength)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]any, len(lengths))
+	for i, n := range lengths {
+		out[i] = strings.Repeat("a", int(n)) //nolint:gosec // n is at most maxGeneratedLength
+	}
+	return out, nil
+}
+
+// boundaryArray returns arrays of the edge lengths of s, each element the
+// minimum value of the items schema.
+func boundaryArray(s *contract.Schema) ([]any, error) {
+	if s.Items == nil {
+		return nil, nil
+	}
+
+	element, err := Minimal(s.Items)
+	if err != nil {
+		return nil, err
+	}
+
+	lengths, err := boundaryLengths("array", s.MinItems, s.MaxItems, maxGeneratedItems)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]any, len(lengths))
+	for i, n := range lengths {
+		items := make([]any, n)
+		for j := range items {
+			items[j] = element
+		}
+		out[i] = items
+	}
+	return out, nil
+}
+
+// boundaryLengths returns the lengths minimum, minimum+1, maximum-1 and
+// maximum that fit the bounds and the limit, in ascending order and without
+// duplicates. A missing minimum is 0 and a missing maximum adds no candidate.
+func boundaryLengths(kind string, minimum, maximum *uint64, limit uint64) ([]uint64, error) {
+	var lo uint64
+	if minimum != nil {
+		lo = *minimum
+	}
+	if maximum != nil && lo > *maximum {
+		return nil, fmt.Errorf("generator: %s minimum %d is above maximum %d", kind, lo, *maximum)
+	}
+	if lo > limit {
+		return nil, fmt.Errorf("generator: %s minimum %d is above the limit of %d", kind, lo, limit)
+	}
+
+	candidates := []uint64{lo, lo + 1}
+	if maximum != nil {
+		// A maximum of 0 has no maximum-1: it would wrap around.
+		if *maximum > 0 {
+			candidates = append(candidates, *maximum-1)
+		}
+		candidates = append(candidates, *maximum)
+	}
+
+	var lengths []uint64
+	for _, n := range candidates {
+		if n >= lo && n <= limit && (maximum == nil || n <= *maximum) {
+			lengths = append(lengths, n)
+		}
+	}
+	slices.Sort(lengths)
+	return slices.Compact(lengths), nil
+}

@@ -3,6 +3,7 @@ package generator
 import (
 	"math"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/otonielsilva/api-specter/internal/contract"
@@ -106,7 +107,8 @@ func TestBoundaries(t *testing.T) {
 		{name: "no integer between the bounds is an error", schema: integer(ptr(1.2), ptr(1.8)), wantErr: true},
 
 		// types not handled yet
-		{name: "string is not handled yet", schema: &contract.Schema{Type: contract.SchemaTypeString}, want: nil},
+		{name: "boolean is not supported", schema: &contract.Schema{Type: contract.SchemaTypeBoolean}, wantErr: true},
+		{name: "integer enum returns the enum values", schema: &contract.Schema{Type: contract.SchemaTypeInteger, Min: ptr(1.0), Enum: []any{int64(3), int64(7)}}, want: []any{int64(3), int64(7)}},
 	}
 
 	for _, tt := range tests {
@@ -197,6 +199,116 @@ func TestBoundariesNumber(t *testing.T) {
 
 		{name: "nil schema is an error", schema: nil, wantErr: true},
 		{name: "minimum above maximum is an error", schema: number(ptr(5.0), ptr(1.0)), wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Boundaries(tt.schema)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("Boundaries() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Boundaries() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+// as builds the strings Boundaries returns for the given lengths: "a" repeated.
+func as(lengths ...int) []any {
+	out := make([]any, len(lengths))
+	for i, n := range lengths {
+		out[i] = strings.Repeat("a", n)
+	}
+	return out
+}
+
+// arrays builds the arrays Boundaries returns for the given lengths: the same
+// element repeated.
+func arrays(element any, lengths ...int) []any {
+	out := make([]any, len(lengths))
+	for i, n := range lengths {
+		items := make([]any, n)
+		for j := range items {
+			items[j] = element
+		}
+		out[i] = items
+	}
+	return out
+}
+
+func TestBoundariesString(t *testing.T) {
+	str := func(minLength, maxLength *uint64) *contract.Schema {
+		return &contract.Schema{Type: contract.SchemaTypeString, MinLength: minLength, MaxLength: maxLength}
+	}
+
+	tests := []struct {
+		name    string
+		schema  *contract.Schema
+		want    []any
+		wantErr bool
+	}{
+		{name: "no bounds: empty and one character", schema: str(nil, nil), want: as(0, 1)},
+		{name: "minLength only", schema: str(ptr(uint64(3)), nil), want: as(3, 4)},
+		{name: "maxLength only", schema: str(nil, ptr(uint64(5))), want: as(0, 1, 4, 5)},
+		{name: "min and max edges", schema: str(ptr(uint64(2)), ptr(uint64(5))), want: as(2, 3, 4, 5)},
+		{name: "min and max edges, no duplicates", schema: str(ptr(uint64(2)), ptr(uint64(3))), want: as(2, 3)},
+		{name: "min equals max gives one value", schema: str(ptr(uint64(4)), ptr(uint64(4))), want: as(4)},
+		{name: "maxLength 0 does not wrap around", schema: str(nil, ptr(uint64(0))), want: as(0)},
+		{name: "maxLength 1", schema: str(nil, ptr(uint64(1))), want: as(0, 1)},
+		{name: "a huge maxLength drops the edges above the limit", schema: str(nil, ptr(uint64(1<<30))), want: as(0, 1)},
+
+		{name: "minLength above maxLength is an error", schema: str(ptr(uint64(5)), ptr(uint64(2))), wantErr: true},
+		{name: "a huge minLength is an error", schema: str(ptr(uint64(1<<40)), nil), wantErr: true},
+
+		{name: "enum returns the enum values", schema: &contract.Schema{Type: contract.SchemaTypeString, MinLength: ptr(uint64(5)), Enum: []any{"cat", "dog"}}, want: []any{"cat", "dog"}},
+		{name: "pattern cannot be generated", schema: &contract.Schema{Type: contract.SchemaTypeString, Pattern: "^[a-z]+$"}, want: nil},
+		{name: "format cannot be generated", schema: &contract.Schema{Type: contract.SchemaTypeString, Format: "uuid"}, want: nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := Boundaries(tt.schema)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("Boundaries() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Boundaries() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestBoundariesArray(t *testing.T) {
+	integers := &contract.Schema{Type: contract.SchemaTypeInteger, Min: ptr(1.0)}
+	array := func(items *contract.Schema, minItems, maxItems *uint64) *contract.Schema {
+		return &contract.Schema{Type: contract.SchemaTypeArray, Items: items, MinItems: minItems, MaxItems: maxItems}
+	}
+
+	tests := []struct {
+		name    string
+		schema  *contract.Schema
+		want    []any
+		wantErr bool
+	}{
+		{name: "no bounds: empty and one element", schema: array(integers, nil, nil), want: arrays(int64(1), 0, 1)},
+		{name: "minItems only", schema: array(integers, ptr(uint64(2)), nil), want: arrays(int64(1), 2, 3)},
+		{name: "min and max edges", schema: array(integers, ptr(uint64(2)), ptr(uint64(5))), want: arrays(int64(1), 2, 3, 4, 5)},
+		{name: "maxItems 0 gives only the empty array", schema: array(integers, nil, ptr(uint64(0))), want: arrays(int64(1), 0)},
+		{name: "a huge maxItems drops the edges above the limit", schema: array(integers, nil, ptr(uint64(1<<30))), want: arrays(int64(1), 0, 1)},
+		{
+			name: "elements are the minimum value of the items schema",
+			schema: array(&contract.Schema{
+				Type: contract.SchemaTypeObject, Required: []string{"name"},
+				Properties: map[string]*contract.Schema{"name": {Type: contract.SchemaTypeString}},
+			}, ptr(uint64(1)), ptr(uint64(2))),
+			want: arrays(map[string]any{"name": ""}, 1, 2),
+		},
+
+		{name: "no items schema cannot be generated", schema: array(nil, nil, nil), want: nil},
+		{name: "minItems above maxItems is an error", schema: array(integers, ptr(uint64(5)), ptr(uint64(2))), wantErr: true},
+		{name: "a huge minItems is an error", schema: array(integers, ptr(uint64(1<<40)), nil), wantErr: true},
+		{name: "an items schema nobody can satisfy is an error", schema: array(&contract.Schema{Type: contract.SchemaTypeInteger, Min: ptr(5.0), Max: ptr(1.0)}, nil, nil), wantErr: true},
 	}
 
 	for _, tt := range tests {

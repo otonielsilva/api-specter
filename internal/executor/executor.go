@@ -162,7 +162,15 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 			continue
 		}
 
-		exchange := e.do(ctx, op, path)
+		// A request that cannot be built is not a failed run: the exchange has
+		// no Request, so it costs no budget and the oracles ignore it.
+		var exchange *oracle.Exchange
+		r, err := e.buildRequest(op, path)
+		if err != nil {
+			exchange = oracle.NewExchange(&op, nil, nil, err)
+		} else {
+			exchange = e.do(ctx, op, r)
+		}
 
 		// Only a request that was built and handed to the client costs budget,
 		// even when the transport then failed. An operation skipped before this
@@ -196,11 +204,31 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 	return findings, nil
 }
 
-func (e *Executor) do(ctx context.Context, op contract.Operation, path string) *oracle.Exchange {
+func (e *Executor) do(ctx context.Context, op contract.Operation, r *http.Request) *oracle.Exchange {
 	// One deadline per request, so a slow endpoint cannot stall the run.
 	ctx, cancel := context.WithTimeout(ctx, e.cfg.RequestTimeout)
 	defer cancel()
 
+	r = r.WithContext(ctx)
+	slog.Debug("calling endpoint", "method", op.Method, "url", r.URL.String())
+
+	start := time.Now()
+	resp, err := e.cfg.Client.Do(r)
+	if err != nil {
+		return oracle.NewExchange(&op, r, nil, err)
+	}
+	defer resp.Body.Close()
+
+	exchange := oracle.NewExchange(&op, r, resp, nil)
+
+	slog.Debug("response received",
+		"method", op.Method, "url", r.URL.String(),
+		"status", resp.StatusCode, "duration", time.Since(start))
+
+	return exchange
+}
+
+func (e *Executor) buildRequest(op contract.Operation, path string) (*http.Request, error) {
 	u := (*url.URL).JoinPath(e.cfg.BaseURL, path)
 
 	// The contract says whether the operation takes a body. When the minimal
@@ -209,28 +237,31 @@ func (e *Executor) do(ctx context.Context, op contract.Operation, path string) *
 	var body io.Reader
 	schema, hasBody := op.Bodies[jsonMedia]
 	if hasBody {
-		raw, err := minimalJSON(schema)
+		// The value comes first and the JSON after it, so a variant can change
+		// one property of the value before it is encoded.
+		value, err := generator.Minimal(schema)
 		if err != nil {
-			return oracle.NewExchange(&op, nil, nil, fmt.Errorf("build body: %w", err))
+			return nil, fmt.Errorf("build body: %w", err)
+		}
+		raw, err := json.Marshal(value)
+		if err != nil {
+			return nil, fmt.Errorf("build body: %w", err)
 		}
 		body = bytes.NewReader(raw)
 	} else if op.BodyRequired {
 		// The body is required but not in a media type we can build (v0 only
 		// does JSON). Sending nothing would only get a 4xx, so skip it.
-		return oracle.NewExchange(&op, nil, nil, fmt.Errorf("build body: %w", ErrUnsupportedMedia))
+		return nil, fmt.Errorf("build body: %w", ErrUnsupportedMedia)
 	}
 
-	r, err := http.NewRequestWithContext(ctx, string(op.Method), u.String(), body)
+	r, err := http.NewRequest(string(op.Method), u.String(), body) //nolint:noctx // do gives the request its context and deadline
 	if err != nil {
-		return oracle.NewExchange(&op, nil, nil, err)
+		return nil, err
 	}
 	if hasBody {
 		r.Header.Set("Content-Type", jsonMedia)
 	}
 
-	slog.Debug("calling endpoint", "method", op.Method, "url", u.String())
-
-	// Get all required headers
 	for _, param := range op.Params {
 		// Only sending required parameters
 		if !param.Required {
@@ -244,20 +275,7 @@ func (e *Executor) do(ctx context.Context, op contract.Operation, path string) *
 		}
 	}
 
-	start := time.Now()
-	resp, err := e.cfg.Client.Do(r)
-	if err != nil {
-		return oracle.NewExchange(&op, r, nil, err)
-	}
-	defer resp.Body.Close()
-
-	exchange := oracle.NewExchange(&op, r, resp, nil)
-
-	slog.Debug("response received",
-		"method", op.Method, "url", u.String(),
-		"status", resp.StatusCode, "duration", time.Since(start))
-
-	return exchange
+	return r, nil
 }
 
 // jsonMedia is the only request media type the executor knows how to build.
@@ -266,15 +284,6 @@ const jsonMedia = "application/json"
 // ErrUnsupportedMedia means an operation requires a request body in a media
 // type other than JSON, which the executor cannot build yet.
 var ErrUnsupportedMedia = errors.New("required request body is not application/json")
-
-// minimalJSON returns the minimal value of schema encoded as JSON.
-func minimalJSON(schema *contract.Schema) ([]byte, error) {
-	value, err := generator.Minimal(schema)
-	if err != nil {
-		return nil, err
-	}
-	return json.Marshal(value)
-}
 
 func (e *Executor) createRandomValue(_ *contract.Schema) string {
 	return "Dummyvalue"

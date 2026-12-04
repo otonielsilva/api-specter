@@ -78,8 +78,11 @@ make zoo     # run the bug zoo on 127.0.0.1:8080
 
 ## Usage
 
-Only planning works so far: `run` reads a plan and its spec, checks the
-plan's order, but does not send requests yet.
+`plan` reads an OpenAPI document and writes the plan. `run` walks the plan
+in order and sends one request per operation: a minimal valid body, path
+parameters taken from earlier responses, and no optional query parameters.
+Every exchange is judged by two oracles, and the findings are printed.
+Boundary and invalid inputs are not sent yet.
 
 ```sh
 make build
@@ -87,14 +90,29 @@ make build
 # Build a plan from an OpenAPI document (the bug zoo's, here).
 ./bin/specter plan --spec internal/zoo/openapi.yaml --out zoo.plan.json
 
-# Check the plan's order and its spec. Nothing is sent to --base-url yet.
-# --seed (default: random, printed) and --budget (default: no limit) are
-# accepted ahead of the executor.
+# In another terminal, start the bug zoo.
+make zoo
+
+# Walk the plan against the zoo.
 ./bin/specter run --plan zoo.plan.json --spec internal/zoo/openapi.yaml \
   --base-url http://127.0.0.1:8080
 
 ./bin/specter version
 ```
+
+Options of `run`:
+
+- `--budget N` stops after N requests (default 0: no limit).
+- `--timeout D` is the deadline of each request (default 10s).
+- `--include-destructive` also sends the operations tagged destructive, such
+  as every `DELETE`. Without it they are skipped.
+- `--allow-remote` allows a target that is not on this machine.
+- `--seed N` is printed so a run can be named. Nothing uses it yet, because
+  no choice in a run is random so far.
+- `--verbose` logs each request to stderr.
+
+Exit codes: 0 when nothing was found, 3 when the run found something, 2 for a
+usage error and 1 for any other error.
 
 ## Safety
 

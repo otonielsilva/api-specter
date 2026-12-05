@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"reflect"
 	"slices"
 	"time"
 
@@ -52,6 +53,9 @@ type Config struct {
 	// IncludeDestructive sends the operations tagged plan.TagDestructive,
 	// such as every DELETE. Without it they are skipped.
 	IncludeDestructive bool
+	// Boundaries makes Run send, after the base request
+	// of each operation, one variant per boundary value of each input
+	Boundaries bool
 }
 
 // Executor runs a plan against a target API.
@@ -162,15 +166,7 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 			continue
 		}
 
-		// A request that cannot be built is not a failed run: the exchange has
-		// no Request, so it costs no budget and the oracles ignore it.
-		var exchange *oracle.Exchange
-		r, err := e.buildRequest(op, path)
-		if err != nil {
-			exchange = oracle.NewExchange(&op, nil, nil, err)
-		} else {
-			exchange = e.do(ctx, op, r)
-		}
+		exchange := e.exchange(ctx, op, path, nil)
 
 		// Only a request that was built and handed to the client costs budget,
 		// even when the transport then failed. An operation skipped before this
@@ -185,7 +181,8 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 		}
 		// Only a successful response has values worth capturing: the id in a
 		// 4xx body does not exist. Response is nil on a transport error.
-		if exchange.Response != nil && exchange.Response.StatusCode/100 == 2 {
+		successBase := exchange.Response != nil && exchange.Response.StatusCode/100 == 2
+		if successBase {
 			// An operation nobody depends on has no entry: producers[id] is a
 			// nil slice and the loop does not run.
 			for _, from := range producers[id] {
@@ -195,13 +192,88 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 				}
 			}
 		}
+		findings = append(findings, e.judge(exchange)...)
 
-		for _, orc := range e.cfg.Oracles {
-			findings = append(findings, orc.Check(exchange)...)
+		if e.cfg.Boundaries && successBase {
+			variants, err := generator.Variants(op.Params, op.Bodies[jsonMedia])
+			if err != nil {
+				slog.Warn("failed to generate variants", "error", err)
+			}
+			for _, v := range variants {
+				// query, header and path variants are not built yet (b2, b3)
+				if v.In != "body" {
+					slog.Debug("variant not supported yet", "in", v.In, "name", v.Name)
+					continue
+				}
+
+				// The base was already sent: this variant would repeat it.
+				if sameAsBase(op, v) {
+					continue
+				}
+
+				if e.cfg.Budget > 0 && sent >= e.cfg.Budget {
+					slog.Debug("budget spent, stopping", "budget", e.cfg.Budget)
+					return findings, nil
+				}
+
+				ex := e.exchange(ctx, op, path, &v)
+				if ex.Request != nil {
+					sent++
+				}
+				findings = append(findings, e.judge(ex)...)
+			}
 		}
 	}
 
 	return findings, nil
+}
+
+// sameAsBase reports whether v sets an input to the value the base request
+// already has, so sending it would only repeat the base.
+func sameAsBase(op contract.Operation, v generator.Variant) bool {
+	// Only the body is compared for now: query, header and path come later.
+	if v.In != "body" {
+		return false
+	}
+
+	// The base body is Minimal(schema), the same call buildRequest makes, so
+	// both build the same value.
+	base, err := generator.Minimal(op.Bodies[jsonMedia])
+	if err != nil {
+		return false
+	}
+	object, ok := base.(map[string]any)
+	if !ok {
+		return false
+	}
+
+	// An optional property is not in the base: present is false, so a variant
+	// that adds it is never a repeat.
+	got, present := object[v.Name]
+
+	return present && reflect.DeepEqual(got, v.Value)
+}
+
+func (e *Executor) judge(exchange *oracle.Exchange) []oracle.Finding {
+	found := []oracle.Finding{}
+	for _, orc := range e.cfg.Oracles {
+		found = append(found, orc.Check(exchange)...)
+	}
+	return found
+}
+
+func (e *Executor) exchange(ctx context.Context, op contract.Operation, path string, variant *generator.Variant) *oracle.Exchange {
+	var exchange *oracle.Exchange
+
+	// A request that cannot be built is not a failed run: the exchange has
+	// no Request, so it costs no budget and the oracles ignore it.
+	r, err := e.buildRequest(op, path, variant)
+	if err != nil {
+		exchange = oracle.NewExchange(&op, nil, nil, err)
+	} else {
+		exchange = e.do(ctx, op, r)
+	}
+	return exchange
 }
 
 func (e *Executor) do(ctx context.Context, op contract.Operation, r *http.Request) *oracle.Exchange {
@@ -228,7 +300,7 @@ func (e *Executor) do(ctx context.Context, op contract.Operation, r *http.Reques
 	return exchange
 }
 
-func (e *Executor) buildRequest(op contract.Operation, path string) (*http.Request, error) {
+func (e *Executor) buildRequest(op contract.Operation, path string, variant *generator.Variant) (*http.Request, error) {
 	u := (*url.URL).JoinPath(e.cfg.BaseURL, path)
 
 	// The contract says whether the operation takes a body. When the minimal
@@ -239,11 +311,20 @@ func (e *Executor) buildRequest(op contract.Operation, path string) (*http.Reque
 	if hasBody {
 		// The value comes first and the JSON after it, so a variant can change
 		// one property of the value before it is encoded.
-		value, err := generator.Minimal(schema)
+		base, err := generator.Minimal(schema)
 		if err != nil {
 			return nil, fmt.Errorf("build body: %w", err)
 		}
-		raw, err := json.Marshal(value)
+
+		if variant != nil && variant.In == "body" {
+			object, ok := base.(map[string]any)
+			if !ok {
+				return nil, fmt.Errorf("build body: variant %q needs an object body", variant.Name)
+			}
+			object[variant.Name] = variant.Value
+		}
+
+		raw, err := json.Marshal(base)
 		if err != nil {
 			return nil, fmt.Errorf("build body: %w", err)
 		}

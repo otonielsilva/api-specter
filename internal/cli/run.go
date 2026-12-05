@@ -36,6 +36,7 @@ func runCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	timeout := fs.Duration("timeout", 0, "deadline of each request, such as 5s or 500ms (0 uses the default of 10s)")
 	includeDestructive := fs.Bool("include-destructive", false, "also send the operations tagged destructive, such as DELETE")
 	allowRemote := fs.Bool("allow-remote", false, "send requests to a target that is not on this machine (by default only loopback targets are allowed)")
+	boundaries := fs.Bool("boundaries", true, "also send the boundary values of each input; false sends only the base request")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -125,6 +126,7 @@ func runCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		// which oracle reported it.
 		Oracles:            []oracle.Oracle{oracle.SimpleOracle{}, oracle.ContractOracle{}},
 		IncludeDestructive: *includeDestructive,
+		Boundaries:         *boundaries,
 	}
 
 	e := executor.New(config)

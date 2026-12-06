@@ -166,7 +166,13 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 			continue
 		}
 
-		exchange := e.exchange(ctx, op, path, nil)
+		bodyValuesFromProducer, err := bodyValues(op, operator, pool)
+		if err != nil {
+			slog.Debug("skipping error in body values from producer", "operation", id, "error", err)
+			continue
+		}
+
+		exchange := e.exchange(ctx, op, path, bodyValuesFromProducer, nil)
 
 		// Only a request that was built and handed to the client costs budget,
 		// even when the transport then failed. An operation skipped before this
@@ -216,7 +222,7 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 					return findings, nil
 				}
 
-				ex := e.exchange(ctx, op, path, &v)
+				ex := e.exchange(ctx, op, path, bodyValuesFromProducer, &v)
 				if ex.Request != nil {
 					sent++
 				}
@@ -262,12 +268,12 @@ func (e *Executor) judge(exchange *oracle.Exchange) []oracle.Finding {
 	return found
 }
 
-func (e *Executor) exchange(ctx context.Context, op contract.Operation, path string, variant *generator.Variant) *oracle.Exchange {
+func (e *Executor) exchange(ctx context.Context, op contract.Operation, path string, producer map[string]any, variant *generator.Variant) *oracle.Exchange {
 	var exchange *oracle.Exchange
 
 	// A request that cannot be built is not a failed run: the exchange has
 	// no Request, so it costs no budget and the oracles ignore it.
-	r, err := e.buildRequest(op, path, variant)
+	r, err := e.buildRequest(op, path, producer, variant)
 	if err != nil {
 		exchange = oracle.NewExchange(&op, nil, nil, err)
 	} else {
@@ -300,7 +306,7 @@ func (e *Executor) do(ctx context.Context, op contract.Operation, r *http.Reques
 	return exchange
 }
 
-func (e *Executor) buildRequest(op contract.Operation, path string, variant *generator.Variant) (*http.Request, error) {
+func (e *Executor) buildRequest(op contract.Operation, path string, producer map[string]any, variant *generator.Variant) (*http.Request, error) {
 	u := (*url.URL).JoinPath(e.cfg.BaseURL, path)
 
 	// The contract says whether the operation takes a body. When the minimal
@@ -309,19 +315,13 @@ func (e *Executor) buildRequest(op contract.Operation, path string, variant *gen
 	var body io.Reader
 	schema, hasBody := op.Bodies[jsonMedia]
 	if hasBody {
-		// The value comes first and the JSON after it, so a variant can change
-		// one property of the value before it is encoded.
-		base, err := generator.Minimal(schema)
+		base, err := baseBody(schema, producer)
 		if err != nil {
-			return nil, fmt.Errorf("build body: %w", err)
+			return nil, err
 		}
 
 		if variant != nil && variant.In == "body" {
-			object, ok := base.(map[string]any)
-			if !ok {
-				return nil, fmt.Errorf("build body: variant %q needs an object body", variant.Name)
-			}
-			object[variant.Name] = variant.Value
+			base[variant.Name] = variant.Value
 		}
 
 		raw, err := json.Marshal(base)
@@ -357,6 +357,23 @@ func (e *Executor) buildRequest(op contract.Operation, path string, variant *gen
 	}
 
 	return r, nil
+}
+
+func baseBody(schema *contract.Schema, producer map[string]any) (map[string]any, error) {
+	// The value comes first and the JSON after it, so a variant can change
+	// one property of the value before it is encoded.
+	base, err := generator.Minimal(schema)
+	if err != nil {
+		return nil, fmt.Errorf("build body: %w", err)
+	}
+	baseMap, ok := base.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("build body: %w", ErrUnsupportedMedia)
+	}
+	for field, value := range producer {
+		baseMap[field] = value
+	}
+	return baseMap, nil
 }
 
 // jsonMedia is the only request media type the executor knows how to build.

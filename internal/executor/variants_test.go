@@ -87,6 +87,15 @@ func bodies(t *testing.T, hits []hit) []map[string]any {
 	return out
 }
 
+// lines is "METHOD path" of every hit.
+func lines(hits []hit) []string {
+	out := make([]string, len(hits))
+	for i, h := range hits {
+		out[i] = h.Method + " " + h.Path
+	}
+	return out
+}
+
 // countOracle counts the exchanges it judges and reports none.
 type countOracle struct{ n *atomic.Int32 }
 

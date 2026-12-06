@@ -1,0 +1,11 @@
+# Target of experiment 002: the Swagger Petstore 3 sample server.
+#
+#   docker compose -f docs/experiments/002-petstore3/docker-compose.yml up -d
+#
+# Bound to loopback only, so specter needs no --allow-remote. Port 8081 keeps
+# 8080 free for the bug zoo. The image is pinned so the run can be repeated.
+services:
+  petstore:
+    image: swaggerapi/petstore3:1.0.27
+    ports:
+      - "127.0.0.1:8081:8080"

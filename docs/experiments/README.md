@@ -33,3 +33,4 @@ What the data supports, what it doesn't, and what to try next.
 
 | # | Title | Result |
 |---|---|---|
+| [001](001-m3-smoke-run-against-the-zoo.md) | M3 smoke run and boundary variants against the bug zoo | Every operation runs end to end; variants send the inputs of BUG-002 and BUG-007, but no oracle reads the response; 0 of 9 found |

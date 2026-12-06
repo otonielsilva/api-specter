@@ -45,6 +45,9 @@ starting from the contract the API already publishes.
 - [ ] Optional AI layer: retrieval over past runs, suggested cases
 - [ ] v0.1.0
 
+See [docs/milestones.md](docs/milestones.md) for what each milestone has to
+prove and where specter stands.
+
 ## Layout
 
 ```

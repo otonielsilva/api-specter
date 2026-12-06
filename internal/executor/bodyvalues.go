@@ -1,14 +1,46 @@
 package executor
 
 import (
-	"errors"
+	"fmt"
+	"maps"
 	"math"
 	"strconv"
 
 	"github.com/otonielsilva/api-specter/internal/contract"
+	"github.com/otonielsilva/api-specter/internal/generator"
 	"github.com/otonielsilva/api-specter/internal/plan"
 )
 
+// baseBody returns the body of the base request: the minimal value of schema
+// with the values from the Pool set on it. A body that is not an object is
+// returned as it is, unless there are values to set.
+func baseBody(schema *contract.Schema, producer map[string]any) (any, error) {
+	// The value comes first and the JSON after it, so a variant can change
+	// one property of the value before it is encoded.
+	base, err := generator.Minimal(schema)
+	if err != nil {
+		return nil, fmt.Errorf("build body: %w", err)
+	}
+	object, ok := base.(map[string]any)
+	if !ok {
+		if len(producer) > 0 {
+			return nil, fmt.Errorf("build body: %d values from the Pool but the body is not an object", len(producer))
+		}
+		return base, nil // an array or a scalar is sent as it is
+	}
+	maps.Copy(object, producer)
+	return object, nil
+}
+
+// bodyValues returns, for each body property the plan requires, the value to
+// put in the body, keyed by the name of the property. It is nil when op has
+// no JSON body.
+//
+// Producers are tried in the order of the plan and the first one whose value
+// fits the schema of the property wins (bodyValue). When a property ends with
+// no usable value, bodyValues returns an error that wraps ErrMissingParam and
+// names it, so the caller skips the operation. A property the contract does
+// not have means the plan is stale, and is an error too.
 func bodyValues(op contract.Operation, operator plan.Operator, pool *Pool) (map[string]any, error) {
 	bodyReplacements := make(map[string]any)
 
@@ -17,30 +49,31 @@ func bodyValues(op contract.Operation, operator plan.Operator, pool *Pool) (map[
 	}
 
 	for _, req := range operator.Requires {
-		if req.In == plan.Body {
+		// Only a requirement in the body counts: the same name may also be asked
+		// for in the path.
+		if req.In != plan.Body {
+			continue
+		}
 
-			producerFound := false
-			for _, producer := range req.Producers {
-				sch, ok := op.Bodies[jsonMedia].Properties[req.Param]
-				if !ok {
-					return nil, errors.New("malformed plan. Body field does not exits.	")
+		sch, ok := op.Bodies[jsonMedia].Properties[req.Param]
+		if !ok {
+			return nil, fmt.Errorf("plan asks for body property %q that the contract does not have", req.Param)
+		}
+
+		for _, producer := range req.Producers {
+			if value, found := pool.Get(Key{Op: producer.Op, From: producer.From}); found {
+				val, bound := bodyValue(value, sch)
+
+				if bound {
+					bodyReplacements[req.Param] = val
+					break
 				}
 
-				if value, found := pool.Get(Key{producer.Op, producer.From}); found {
-					val, bound := bodyValue(value, sch)
-
-					if bound {
-						producerFound = true
-						bodyReplacements[req.Param] = val
-						break
-					}
-
-				}
 			}
+		}
 
-			if !producerFound {
-				return nil, ErrMissingParam
-			}
+		if _, ok := bodyReplacements[req.Param]; !ok {
+			return nil, fmt.Errorf("%w: %q", ErrMissingParam, req.Param)
 		}
 	}
 

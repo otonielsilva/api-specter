@@ -7,7 +7,9 @@ import (
 	"strings"
 )
 
-// ErrMissingParam means the template has a {name} that values does not have.
+// ErrMissingParam means a path parameter or a body property has no value: the
+// template has a {name} that values does not have, or no producer of the plan
+// gave one that fits.
 var ErrMissingParam = errors.New("body/path parameter has no value")
 
 // ErrBadTemplate means the path template is malformed: empty, a brace that is

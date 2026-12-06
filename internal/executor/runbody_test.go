@@ -189,3 +189,67 @@ func TestRunSkipsUnknownBodyProperty(t *testing.T) {
 		t.Errorf("server received %q, want %q", got, want)
 	}
 }
+
+// The base of the feedings has feedId 9, and the variants change one property
+// of that base. A variant that sets feedId to 0 is a new request even though
+// the minimal value of feedId is 0: what counts is the base that was sent, not
+// the one the schema alone would give.
+func TestRunBoundariesOfAPoolProperty(t *testing.T) {
+	srv, received := recordingServer(t, answers(`{"id": 9}`, 201))
+	p, c := feedingPlan(zeroToOne(), zeroToOne())
+
+	runOne(t, srv, Config{Boundaries: true}, p, c)
+
+	hits := received()
+	if len(hits) < 3 {
+		t.Fatalf("server received %d requests, want at least 3", len(hits))
+	}
+	got := bodies(t, hits[2:])
+	want := []map[string]any{
+		{"feedId": 9.0, "quantity": 0.0}, // the base
+		{"feedId": 0.0, "quantity": 0.0},
+		{"feedId": 1.0, "quantity": 0.0},
+		{"feedId": 9.0, "quantity": 1.0},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("bodies = %v, want %v", got, want)
+	}
+}
+
+// A body that is not an object is sent as it is: only an object has properties
+// to fill from the Pool, and an operation that asks for none must not lose its
+// body. The minimal value of an array is [].
+func TestRunSendsArrayBody(t *testing.T) {
+	srv, received := recordingServer(t, nil)
+	p, c := onePost(&contract.Schema{
+		Type:  contract.SchemaTypeArray,
+		Items: object([]string{"name"}, map[string]*contract.Schema{"name": oneChar()}),
+	})
+
+	runOne(t, srv, Config{}, p, c)
+
+	hits := received()
+	if len(hits) != 1 {
+		t.Fatalf("server received %d requests, want 1", len(hits))
+	}
+	if got := string(hits[0].Body); got != "[]" {
+		t.Errorf("body = %s, want []", got)
+	}
+}
+
+// A scalar body is sent as it is too: the minimal value of a string is "", and
+// it must not become the [] of an array.
+func TestRunSendsScalarBody(t *testing.T) {
+	srv, received := recordingServer(t, nil)
+	p, c := onePost(&contract.Schema{Type: contract.SchemaTypeString})
+
+	runOne(t, srv, Config{}, p, c)
+
+	hits := received()
+	if len(hits) != 1 {
+		t.Fatalf("server received %d requests, want 1", len(hits))
+	}
+	if got := string(hits[0].Body); got != `""` {
+		t.Errorf(`body = %s, want ""`, got)
+	}
+}

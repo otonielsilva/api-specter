@@ -172,7 +172,7 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 			continue
 		}
 
-		exchange := e.exchange(ctx, op, path, bodyValuesFromProducer, nil)
+		exchange := e.exchange(ctx, op, path, bodyValuesFromProducer, nil) //  Submits base request
 
 		// Only a request that was built and handed to the client costs budget,
 		// even when the transport then failed. An operation skipped before this
@@ -213,7 +213,7 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 				}
 
 				// The base was already sent: this variant would repeat it.
-				if sameAsBase(op, v) {
+				if sameAsBase(op, bodyValuesFromProducer, v) {
 					continue
 				}
 
@@ -236,18 +236,16 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 
 // sameAsBase reports whether v sets an input to the value the base request
 // already has, so sending it would only repeat the base.
-func sameAsBase(op contract.Operation, v generator.Variant) bool {
+func sameAsBase(op contract.Operation, producer map[string]any, v generator.Variant) bool {
 	// Only the body is compared for now: query, header and path come later.
 	if v.In != "body" {
 		return false
 	}
-
-	// The base body is Minimal(schema), the same call buildRequest makes, so
-	// both build the same value.
-	base, err := generator.Minimal(op.Bodies[jsonMedia])
+	base, err := baseBody(op.Bodies[jsonMedia], producer)
 	if err != nil {
 		return false
 	}
+
 	object, ok := base.(map[string]any)
 	if !ok {
 		return false
@@ -321,7 +319,11 @@ func (e *Executor) buildRequest(op contract.Operation, path string, producer map
 		}
 
 		if variant != nil && variant.In == "body" {
-			base[variant.Name] = variant.Value
+			object, ok := base.(map[string]any)
+			if !ok {
+				return nil, errors.New("failed to generate variant")
+			}
+			object[variant.Name] = variant.Value
 		}
 
 		raw, err := json.Marshal(base)
@@ -357,23 +359,6 @@ func (e *Executor) buildRequest(op contract.Operation, path string, producer map
 	}
 
 	return r, nil
-}
-
-func baseBody(schema *contract.Schema, producer map[string]any) (map[string]any, error) {
-	// The value comes first and the JSON after it, so a variant can change
-	// one property of the value before it is encoded.
-	base, err := generator.Minimal(schema)
-	if err != nil {
-		return nil, fmt.Errorf("build body: %w", err)
-	}
-	baseMap, ok := base.(map[string]any)
-	if !ok {
-		return nil, fmt.Errorf("build body: %w", ErrUnsupportedMedia)
-	}
-	for field, value := range producer {
-		baseMap[field] = value
-	}
-	return baseMap, nil
 }
 
 // jsonMedia is the only request media type the executor knows how to build.

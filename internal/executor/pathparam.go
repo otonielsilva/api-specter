@@ -11,14 +11,14 @@ import (
 
 // ErrUnconvertible means a value cannot be written as the text of a path
 // parameter of the given schema.
-var ErrUnconvertible = errors.New("value does not fit the path parameter")
+var ErrUnconvertible = errors.New("value does not fit the query/path parameter")
 
 // maxExact is the largest integer that a float64 holds without ambiguity:
 // 2^53 is also what encoding/json produces for 2^53+1, so from there on the
 // value read from a response may not be the id the API sent.
 const maxExact = 1<<53 - 1
 
-// paramString returns the text of value to put in the URL for a path
+// paramPathString returns the text of value to put in the URL for a path
 // parameter described by schema. The schema decides what is acceptable; the
 // value is never guessed at.
 //
@@ -32,7 +32,7 @@ const maxExact = 1<<53 - 1
 // request that would only prove a bug of specter.
 //
 // The text is not escaped: that belongs to whoever builds the URL.
-func paramString(value any, schema *contract.Schema) (string, error) {
+func paramPathString(value any, schema *contract.Schema) (string, error) {
 	if schema == nil {
 		return "", fmt.Errorf("%w: no schema", ErrUnconvertible)
 	}

@@ -13,7 +13,7 @@ import (
 // the operation, the text of the first value that the plan's producers have in
 // the Pool. The plan says who can produce a parameter and from where; the Pool
 // says what was actually captured; the schema of the parameter says whether
-// the captured value is acceptable (paramString).
+// the captured value is acceptable (paramPathString).
 func TestPathValues(t *testing.T) {
 	var (
 		integer = &contract.Schema{Type: contract.SchemaTypeInteger}

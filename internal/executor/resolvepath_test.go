@@ -6,7 +6,7 @@ import (
 )
 
 // resolvePath fills the {name} placeholders of an OpenAPI path template with
-// values that paramString already converted. It is the last step before the
+// values that paramPathString already converted. It is the last step before the
 // text goes into a URL, so it escapes each value and refuses the ones that
 // would leave the segment they were meant for.
 func TestResolvePath(t *testing.T) {

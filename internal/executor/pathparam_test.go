@@ -91,23 +91,23 @@ func TestParamString(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := paramString(tt.value, tt.schema)
+			got, err := paramPathString(tt.value, tt.schema)
 
 			if tt.wantErr {
 				if !errors.Is(err, ErrUnconvertible) {
-					t.Fatalf("paramString(%v) error = %v, want ErrUnconvertible", tt.value, err)
+					t.Fatalf("paramPathString(%v) error = %v, want ErrUnconvertible", tt.value, err)
 				}
 				if got != "" {
-					t.Errorf("paramString(%v) = %q on error, want empty", tt.value, got)
+					t.Errorf("paramPathString(%v) = %q on error, want empty", tt.value, got)
 				}
 				return
 			}
 
 			if err != nil {
-				t.Fatalf("paramString(%v) unexpected error: %v", tt.value, err)
+				t.Fatalf("paramPathString(%v) unexpected error: %v", tt.value, err)
 			}
 			if got != tt.want {
-				t.Errorf("paramString(%v) = %q, want %q", tt.value, got, tt.want)
+				t.Errorf("paramPathString(%v) = %q, want %q", tt.value, got, tt.want)
 			}
 		})
 	}

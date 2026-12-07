@@ -13,7 +13,7 @@ import (
 //
 // The plan says who can produce a parameter (operator.Requires), the Pool says
 // what was captured, and the schema of the parameter decides whether a
-// captured value is acceptable (paramString). Producers are tried in the
+// captured value is acceptable (paramPathString). Producers are tried in the
 // order of the plan and the first one with a usable value wins: a producer
 // that has not run, or whose value does not fit the schema, is skipped.
 //
@@ -57,7 +57,7 @@ func pathValue(param contract.Param, requires []plan.Requirement, pool *Pool) (s
 			// A value that does not fit the schema (a null, 1.5 for an
 			// integer) is not an error of the run: another producer may have
 			// a good one.
-			if text, err := paramString(value, param.Schema); err == nil {
+			if text, err := paramPathString(value, param.Schema); err == nil {
 				return text, true
 			}
 		}

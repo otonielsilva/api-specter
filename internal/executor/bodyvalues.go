@@ -84,7 +84,7 @@ func bodyValues(op contract.Operation, operator plan.Operator, pool *Pool) (map[
 // and false when it does not fit: a fraction or a string for an integer.
 //
 // value comes from json.Unmarshal into an any, so a JSON number is a float64.
-// The rules are the ones of paramString, but the result is a value for the
+// The rules are the ones of paramPathString, but the result is a value for the
 // body and not a text for the URL: an integer schema takes a whole float64 up
 // to maxExact and gives an int64, the type Minimal and Boundaries use, so the
 // base and its variants compare equal; a number schema takes a finite float64;

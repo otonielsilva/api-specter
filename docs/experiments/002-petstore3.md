@@ -171,3 +171,18 @@ It also shows what is missing, in order of how much it cost here:
 
 Next for this target: rerun once examples and required query parameters are
 in, and check that the `/user` fault is reported once, not 50 times.
+
+## Where the gaps go
+
+How each gap maps to the [milestones](../milestones.md). M3 is judged
+against the zoo, and none of these shows up there, so none blocks M3 by its
+criterion. One is a fault of the smoke run itself and joins M3 anyway.
+
+| Gap | Milestone | Why |
+|---|---|---|
+| Required query parameters in the base | M3 | the base must be a valid request; without them the findings are specter's |
+| `format` (`int32`, `int64`) in the boundaries | M4 | part of the boundary values |
+| `example` values in the base, one item in an array base | After M4: values the contract cannot give | a generation strategy, not a fault of the run |
+| Path parameters bound by name | After M4 | a change of the plan's heuristic (`response.body.id` today), a design decision |
+| Grouping repeated findings | After M4: reports | without variants there were 13 findings; the noise comes from M4 |
+

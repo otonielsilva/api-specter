@@ -60,6 +60,11 @@ contract does not describe; see
 **Left.**
 - An end-to-end test with an `httptest` server that simulates the zoo.
 - A CLI test of which oracles `run` uses.
+- Required query parameters in the base request. The base has to be a valid
+  request for the contract; without them, specter reports findings that are
+  its own fault. The zoo has no required query parameter, so experiment 001
+  could not show it; the Petstore did
+  ([experiment 002](experiments/002-petstore3.md)).
 
 **Evidence.** `internal/executor`, `internal/oracle` (77c2987, 29f4abe,
 96a9501, 054ebd0, 7446823, 816e709, 31a4f0f).
@@ -84,6 +89,8 @@ against the zoo.
 - A response-body oracle: the response must fit its schema and echo what was
   sent. This is what turns the requests above into findings.
 - Query, header and path variants.
+- `format` in the boundaries: an `int32` property gets edges up to `2^31-1`,
+  not `2^63-1` (experiment 002).
 
 **Evidence.** `internal/generator` (2c802e1, 0e7adf8, fffbdf0),
 `internal/executor` (3dbc0cc, 365ed25).
@@ -94,7 +101,14 @@ Not ordered yet. Each line names the zoo bugs it is meant to reach.
 
 - **Values the contract cannot give.** Seeds supplied to the run, or examples
   from the contract, for values that a schema alone cannot produce (a known
-  species, so the feedings stop answering `422`). Unblocks BUG-008.
+  species, so the feedings stop answering `422`). Unblocks BUG-008. On the
+  Petstore, the contract's `example` values would have let `POST /pet`
+  succeed, and six operations that depend on it (experiment 002). A base
+  array with one item instead of `[]` belongs here too.
+- **Path parameters bound by name.** The plan reads every path value from
+  `response.body.id`, so `{username}` gets a numeric id (experiment 002). It
+  should match the parameter to a property of the producer's response, and
+  fall back to `seeds_needed`.
 - **Long strings and invalid values.** Strings past the length a schema
   allows, values of the wrong type or outside an enum, repeated query
   parameters. BUG-005, BUG-006.
@@ -105,7 +119,8 @@ Not ordered yet. Each line names the zoo bugs it is meant to reach.
   BUG-003, BUG-004, BUG-009.
 - **Stateless baseline.** `--no-deps`, which ignores the plan's dependencies,
   to measure what the plan is worth.
-- **Reports.** A machine-readable report and deterministic replay of a
-  finding.
+- **Reports.** Repeated findings grouped by operation and cause (the
+  Petstore run gave 114 findings for mostly one fault), a machine-readable
+  report, and deterministic replay of a finding.
 - **Adaptive scheduling and the optional AI layer**, compared against the
   baselines above.

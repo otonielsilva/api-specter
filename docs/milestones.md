@@ -10,7 +10,7 @@ a finding, not that a request happened to trigger it.
 |---|---|---|
 | M1 | Contract | Done |
 | M2 | Plan | Done |
-| M3 | Smoke run | Almost done |
+| M3 | Smoke run | Done |
 | M4 | Boundary values and response oracle | In progress |
 | | After M4 | Not started |
 
@@ -49,25 +49,27 @@ contract oracles, and the exit code tells CI whether something was found.
 value, and the only findings left are ones the zoo causes on purpose. M3 does
 not have to find planted bugs: zoo 0 of 9 is the expected result.
 
-**State.** The run works end to end: path and body values from the Pool,
-minimal valid bodies, `SimpleOracle` and `ContractOracle`, `--budget`,
-`--timeout`, destructive operations skipped by default, loopback targets
-only by default, exit code 3 on findings. The one finding left,
+**State.** Done. The base request of every operation is valid for the
+contract: path and body values from the Pool, minimal valid bodies, and every
+required query parameter and header with its minimal value. Every exchange is
+judged by `SimpleOracle` and `ContractOracle`. `--budget`, `--timeout`,
+destructive operations skipped by default, loopback targets only by default,
+exit code 3 on findings. The one finding left,
 `POST /animals/{id}/feedings` answering `422`, comes from a business rule the
 contract does not describe; see
-[experiment 001](experiments/001-m3-smoke-run-against-the-zoo.md).
+[experiment 001](experiments/001-m3-smoke-run-against-the-zoo.md). The
+required query parameters came from the Petstore
+([experiment 002](experiments/002-petstore3.md)): the zoo has none, so
+experiment 001 could not show they were missing.
 
-**Left.**
-- An end-to-end test with an `httptest` server that simulates the zoo.
-- A CLI test of which oracles `run` uses.
-- Required query parameters in the base request. The base has to be a valid
-  request for the contract; without them, specter reports findings that are
-  its own fault. The zoo has no required query parameter, so experiment 001
-  could not show it; the Petstore did
-  ([experiment 002](experiments/002-petstore3.md)).
+The criterion is a test: `TestRunCmdAgainstTheZoo` runs the CLI with the
+reviewed plan against the real zoo and expects every operation sent and that
+one finding only; `TestRunCmdUsesBothOracles` checks that both oracles judge
+the run.
 
 **Evidence.** `internal/executor`, `internal/oracle` (77c2987, 29f4abe,
-96a9501, 054ebd0, 7446823, 816e709, 31a4f0f).
+96a9501, 054ebd0, 7446823, 816e709, 31a4f0f), required query parameters and
+headers (87a15af, 85516e2, 418285b), the end-to-end tests (61dbd03).
 
 ## M4. Boundary values and response oracle
 
@@ -112,6 +114,12 @@ Not ordered yet. Each line names the zoo bugs it is meant to reach.
 - **Long strings and invalid values.** Strings past the length a schema
   allows, values of the wrong type or outside an enum, repeated query
   parameters. BUG-005, BUG-006.
+- **Combinations of inputs.** The base sends only the required inputs and
+  each variant changes one input, so faults that need two inputs at once are
+  out of reach. A first step is one extra request per operation with every
+  optional input at its minimal value, which leaves the base and the other
+  variants as they are. BUG-003 needs more than that: two chosen values
+  together (`start > 0` and `end` at the total).
 - **Concurrency.** Variants sent by a worker pool, and concurrent replay of
   the same request. BUG-001, BUG-008.
 - **Differential and sequence oracles.** Compare a paginated list with the

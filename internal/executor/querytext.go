@@ -22,7 +22,7 @@ import (
 func paramQueryText(value any) ([]string, error) {
 	items, isArray := value.([]any)
 	if !isArray {
-		text, err := formatQueryText(value)
+		text, err := formatScalarText(value)
 		if err != nil {
 			return nil, err
 		}
@@ -31,7 +31,7 @@ func paramQueryText(value any) ([]string, error) {
 
 	texts := make([]string, 0, len(items))
 	for _, item := range items {
-		text, err := formatQueryText(item)
+		text, err := formatScalarText(item)
 		if err != nil {
 			return nil, err
 		}
@@ -40,13 +40,14 @@ func paramQueryText(value any) ([]string, error) {
 	return texts, nil
 }
 
-// formatQueryText returns the text of one scalar value of a query parameter.
+// formatScalarText returns the text of one scalar value of a query parameter
+// or a header.
 // An int64 is written in base 10, a float64 in the shortest form that reads
 // back as the same value and never in scientific notation (1e6 is "1000000"),
 // a bool as "true" or "false", and a string as it is, the empty one included:
 // unlike a path segment, start= is a valid query. NaN, the infinities and
 // every other type return an error that wraps ErrUnconvertible.
-func formatQueryText(value any) (string, error) {
+func formatScalarText(value any) (string, error) {
 	switch v := value.(type) {
 	case string:
 		return v, nil

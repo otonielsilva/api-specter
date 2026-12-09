@@ -359,7 +359,15 @@ func (e *Executor) buildRequest(op contract.Operation, path string, producer map
 			continue
 		}
 		if param.In == contract.ParamInHeader {
-			r.Header.Set(param.Name, e.createRandomValue(param.Schema))
+			m, err := generator.Minimal(param.Schema)
+			if err != nil {
+				return nil, fmt.Errorf("build header %q: %w", param.Name, err)
+			}
+			h, err := formatScalarText(m)
+			if err != nil {
+				return nil, fmt.Errorf("build header %q: %w", param.Name, err)
+			}
+			r.Header.Set(param.Name, h)
 		}
 	}
 
@@ -372,7 +380,3 @@ const jsonMedia = "application/json"
 // ErrUnsupportedMedia means an operation requires a request body in a media
 // type other than JSON, which the executor cannot build yet.
 var ErrUnsupportedMedia = errors.New("required request body is not application/json")
-
-func (e *Executor) createRandomValue(_ *contract.Schema) string {
-	return "Dummyvalue"
-}

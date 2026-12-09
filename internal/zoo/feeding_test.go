@@ -11,14 +11,14 @@ import (
 	"testing"
 )
 
-// zooWithFeeds returns a handler seeded with:
+// zooWithFeeds returns a Handler seeded with:
 //
 //	animals: 1 lion (carnivore), 2 dragon (no known diet), 3 bear (omnivore)
 //	feeds:   1 beef (carnivore, stock 10), 2 hay (herbivore, stock 5)
 func zooWithFeeds(t *testing.T) http.Handler {
 	t.Helper()
 
-	h := handler()
+	h := Handler()
 	for _, s := range []struct{ path, body string }{
 		{"/animals", `{"name":"Leox","species":"lion","age":5}`},
 		{"/animals", `{"name":"Smaug","species":"dragon","age":900}`},
@@ -264,7 +264,7 @@ func TestDietEats(t *testing.T) {
 }
 
 func TestAnimalErrorPaths(t *testing.T) {
-	h := handler()
+	h := Handler()
 	do(t, h, http.MethodPost, "/animals", `{"name":"Leox","species":"lion","age":5}`, nil)
 
 	tests := []struct {

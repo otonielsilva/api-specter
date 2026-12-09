@@ -30,7 +30,7 @@ type API struct {
 func Run(ctx context.Context, addr string) error {
 	srv := &http.Server{
 		Addr:              addr,
-		Handler:           handler(),
+		Handler:           Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
@@ -46,9 +46,9 @@ func Run(ctx context.Context, addr string) error {
 	return nil
 }
 
-// handler returns the zoo's routes. It is separate from Run so tests can
+// Handler returns the zoo's routes. It is separate from Run so tests can
 // exercise it with httptest.
-func handler() http.Handler {
+func Handler() http.Handler {
 	mux := http.NewServeMux()
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))

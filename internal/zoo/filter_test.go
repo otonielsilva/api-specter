@@ -23,7 +23,7 @@ func feedIDs(fs []Feed) []int {
 }
 
 func TestListAnimalsFilters(t *testing.T) {
-	h := handler()
+	h := Handler()
 	for _, body := range []string{
 		`{"name":"a","species":"lion","age":5}`,
 		`{"name":"b","species":"Lion","age":10}`,
@@ -72,7 +72,7 @@ func TestListAnimalsFilters(t *testing.T) {
 }
 
 func TestListFeedsFilters(t *testing.T) {
-	h := handler()
+	h := Handler()
 	for _, body := range []string{
 		`{"name":"beef","diet":"carnivore","stock":10}`,
 		`{"name":"hay","diet":"herbivore","stock":0}`,

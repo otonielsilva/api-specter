@@ -18,7 +18,7 @@ import (
 
 func TestHealthz(t *testing.T) {
 	rec := httptest.NewRecorder()
-	handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/healthz", nil))
+	Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/healthz", nil))
 
 	if rec.Code != http.StatusNoContent {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNoContent)
@@ -43,7 +43,7 @@ func TestRunStopsWhenContextIsCancelled(t *testing.T) {
 }
 
 func TestCreateAndDeleteAnimal(t *testing.T) {
-	h := handler()
+	h := Handler()
 
 	create := httptest.NewRecorder()
 	body := strings.NewReader(`{"name":"Leox","species":"lion","age":5}`)
@@ -97,7 +97,7 @@ func TestBug001ConcurrentDeleteReturnsTwice204(t *testing.T) {
 }
 
 func TestListAnimalsPagination(t *testing.T) {
-	h := handler()
+	h := Handler()
 	for range 5 {
 		body := strings.NewReader(`{"name":"a","species":"lion","age":1}`)
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/animals", body))
@@ -147,7 +147,7 @@ func TestListAnimalsPagination(t *testing.T) {
 }
 
 func TestPatchAnimal(t *testing.T) {
-	h := handler()
+	h := Handler()
 	body := strings.NewReader(`{"name":"Leox","species":"lion","age":5}`)
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/animals", body))
 
@@ -201,7 +201,7 @@ func TestPatchAnimal(t *testing.T) {
 }
 
 func TestPutAnimal(t *testing.T) {
-	h := handler()
+	h := Handler()
 	body := strings.NewReader(`{"name":"Leox","species":"lion","age":5}`)
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/animals", body))
 
@@ -264,7 +264,7 @@ func do(t *testing.T, h http.Handler, method, path, body string, out any) int {
 
 // BUG-002: PATCH wraps age through an int8.
 func TestBug002PatchAgeWrapsAround(t *testing.T) {
-	h := handler()
+	h := Handler()
 	do(t, h, http.MethodPost, "/animals", `{"name":"a","species":"b","age":5}`, nil)
 
 	var patched, put Animal
@@ -281,7 +281,7 @@ func TestBug002PatchAgeWrapsAround(t *testing.T) {
 
 // BUG-003: explicit end equal to the total, with start > 0, drops the last animal.
 func TestBug003ListDropsLastAnimal(t *testing.T) {
-	h := handler()
+	h := Handler()
 	for range 3 {
 		do(t, h, http.MethodPost, "/animals", `{"name":"a","species":"b","age":1}`, nil)
 	}
@@ -300,7 +300,7 @@ func TestBug003ListDropsLastAnimal(t *testing.T) {
 
 // BUG-004: list serves stale values after an update.
 func TestBug004ListIsStaleAfterUpdate(t *testing.T) {
-	h := handler()
+	h := Handler()
 	do(t, h, http.MethodPost, "/animals", `{"name":"old","species":"b","age":1}`, nil)
 
 	var before []Animal
@@ -329,7 +329,7 @@ func TestBug004ListIsStaleAfterUpdate(t *testing.T) {
 
 // BUG-005: names over 64 bytes are silently truncated on create.
 func TestBug005CreateTruncatesLongName(t *testing.T) {
-	h := handler()
+	h := Handler()
 	long := strings.Repeat("x", 100)
 
 	var created Animal
@@ -344,7 +344,7 @@ func TestBug005CreateTruncatesLongName(t *testing.T) {
 }
 
 func TestCreateAndDeleteFeed(t *testing.T) {
-	h := handler()
+	h := Handler()
 
 	create := httptest.NewRecorder()
 	body := strings.NewReader(`{"name": "Beef", "diet": "carnivore", "stock": 10 }`)
@@ -377,7 +377,7 @@ func TestCreateAndDeleteFeed(t *testing.T) {
 }
 
 func TestListFeedPaginated(t *testing.T) {
-	h := handler()
+	h := Handler()
 
 	for range 5 {
 		body := strings.NewReader(`{"name": "Beef", "diet": "carnivore", "stock": 10 }`)
@@ -428,7 +428,7 @@ func TestListFeedPaginated(t *testing.T) {
 }
 
 func TestPutFeeds(t *testing.T) {
-	h := handler()
+	h := Handler()
 	body := strings.NewReader(`{"name": "Beef", "diet": "carnivore", "stock": 10 }`)
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/feeds", body))
 

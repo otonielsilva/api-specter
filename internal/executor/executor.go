@@ -307,6 +307,14 @@ func (e *Executor) do(ctx context.Context, op contract.Operation, r *http.Reques
 func (e *Executor) buildRequest(op contract.Operation, path string, producer map[string]any, variant *generator.Variant) (*http.Request, error) {
 	u := (*url.URL).JoinPath(e.cfg.BaseURL, path)
 
+	// Every required query parameter goes in the base with its minimal value.
+	// When one cannot be built, nothing is sent, as with the body.
+	q, err := baseQuery(op)
+	if err != nil {
+		return nil, fmt.Errorf("build query: %w", err)
+	}
+	u.RawQuery = q.Encode()
+
 	// The contract says whether the operation takes a body. When the minimal
 	// value cannot be built, nothing is sent: the exchange has no Request, so
 	// the oracles ignore it, because the fault is specter's and not the API's.
@@ -352,9 +360,6 @@ func (e *Executor) buildRequest(op contract.Operation, path string, producer map
 		}
 		if param.In == contract.ParamInHeader {
 			r.Header.Set(param.Name, e.createRandomValue(param.Schema))
-		}
-		if param.In == contract.ParamInQuery {
-			slog.Debug("skipping query parameter", "name", param.Name)
 		}
 	}
 

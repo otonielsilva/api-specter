@@ -134,6 +134,14 @@ func onePost(body *contract.Schema) (*plan.Plan, *contract.Contract) {
 	return p, c
 }
 
+// oneGet returns a plan and a contract with the single operation GET /animals
+// and the given parameters.
+func oneGet(params ...contract.Param) (*plan.Plan, *contract.Contract) {
+	p, c := getAnimals()
+	c.Operations[0].Params = params
+	return p, c
+}
+
 func object(required []string, props map[string]*contract.Schema) *contract.Schema {
 	return &contract.Schema{Type: contract.SchemaTypeObject, Required: required, Properties: props}
 }

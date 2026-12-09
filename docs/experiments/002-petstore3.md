@@ -172,6 +172,25 @@ It also shows what is missing, in order of how much it cost here:
 Next for this target: rerun once examples and required query parameters are
 in, and check that the `/user` fault is reported once, not 50 times.
 
+## Rerun: required query parameters (2026-12-08, 85516e2)
+
+The base request now sends every required query parameter with its minimal
+value; a required array gets one item. Same setup, fresh server,
+`--boundaries=false`:
+
+| Operation | Before | Now |
+|---|---|---|
+| `GET /pet/findByStatus` | `400` "missing required query parameter" | `?status=available`, `200` |
+| `GET /pet/findByTags` | `400` "missing required query parameter" | `?tags=`, `400` |
+
+Findings went from 13 to 12; the other ten are the ones above.
+`findByTags` takes an array of strings with no `minLength`, so the minimal
+item is the empty string. The contract allows it, the server does not:
+`?tags=a` answers `200`. It is the same case as `createWithList` getting
+`[]`, a value that is valid for the schema but useless as a request, and it
+goes with "values the contract cannot give" below, not with the query
+parameters.
+
 ## Where the gaps go
 
 How each gap maps to the [milestones](../milestones.md). M3 is judged
@@ -182,7 +201,7 @@ criterion. One is a fault of the smoke run itself and joins M3 anyway.
 |---|---|---|
 | Required query parameters in the base | M3 | the base must be a valid request; without them the findings are specter's |
 | `format` (`int32`, `int64`) in the boundaries | M4 | part of the boundary values |
-| `example` values in the base, one item in an array base | After M4: values the contract cannot give | a generation strategy, not a fault of the run |
+| `example` values in the base, one item in an array base, a non-empty string where the empty one is refused (`findByTags`) | After M4: values the contract cannot give | a generation strategy, not a fault of the run |
 | Path parameters bound by name | After M4 | a change of the plan's heuristic (`response.body.id` today), a design decision |
 | Grouping repeated findings | After M4: reports | without variants there were 13 findings; the noise comes from M4 |
 

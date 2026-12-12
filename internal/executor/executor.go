@@ -235,26 +235,28 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 			if err != nil {
 				slog.Warn("failed to generate variants", "error", err)
 			}
+
+			toBeSent := []generator.Variant{}
 			for _, v := range variants {
 				// query, header and path variants are not built yet (b2, b3)
 				if v.In != "body" {
 					slog.Debug("variant not supported yet", "in", v.In, "name", v.Name)
 					continue
 				}
-
 				// The base was already sent: this variant would repeat it.
 				if sameAsBase(op, bodyValuesFromProducer, v) {
 					continue
 				}
+				toBeSent = append(toBeSent, v)
+			}
 
-				if e.cfg.Budget > 0 && sent >= e.cfg.Budget {
-					slog.Debug("budget spent, stopping", "budget", e.cfg.Budget)
-					for _, rest := range p.Order[i:] {
-						skip(rest, SkipBudget, nil)
-					}
-					return report, nil
-				}
-
+			if e.cfg.Budget > 0 && sent+len(toBeSent) > e.cfg.Budget {
+				// What is left of the budget after the base. Never negative: the
+				// top of the loop stops a run whose budget is already spent.
+				fit := e.cfg.Budget - sent
+				toBeSent = toBeSent[:fit]
+			}
+			for _, v := range toBeSent {
 				ex := e.exchange(ctx, op, path, bodyValuesFromProducer, &v)
 				if ex.Request != nil {
 					sent++

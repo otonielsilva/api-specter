@@ -182,3 +182,70 @@ func postThenGet() (*plan.Plan, *contract.Contract) {
 	}
 	return p, c
 }
+
+// When the budget runs out among the variants of an operation, that
+// operation was sent (its base and some variants), so it is passed or failed
+// by its findings like any other; only the operations after it are skipped
+// for the budget. The variants that do not fit are not sent.
+//
+// POST /animals has a base and two variants (age 1, name "a"), so a budget
+// of 2 sends the base and one variant.
+func TestRunReportsBudgetSpentInTheVariants(t *testing.T) {
+	tests := []struct {
+		name  string
+		reply func(n int, r *http.Request) (int, string)
+		want  Status // of POST /animals
+	}{
+		{
+			name:  "the variants sent have no finding",
+			reply: func(int, *http.Request) (int, string) { return http.StatusCreated, "{}" },
+			want:  StatusPassed,
+		},
+		{
+			name: "a variant sent has a finding",
+			reply: func(n int, _ *http.Request) (int, string) {
+				if n == 1 {
+					return http.StatusCreated, "{}"
+				}
+				return http.StatusInternalServerError, "{}"
+			},
+			want: StatusFailed,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, received := recordingServer(t, tt.reply)
+			p, c := onePost(object([]string{"age", "name"}, map[string]*contract.Schema{"age": zeroToOne(), "name": oneChar()}))
+			const next = "GET /next"
+			p.Order = append(p.Order, next)
+			p.Operations[next] = plan.Operator{Enabled: true}
+			c.Operations = append(c.Operations, contract.Operation{Method: contract.GET, Path: "/next"})
+
+			report, err := New(Config{
+				BaseURL:    mustParse(t, srv.URL),
+				Budget:     2,
+				Boundaries: true,
+				Oracles:    []oracle.Oracle{oracle.SimpleOracle{}},
+			}).Run(context.Background(), p, c)
+			if err != nil {
+				t.Fatalf("Run() error = %v, want nil", err)
+			}
+
+			if got := len(received()); got != 2 {
+				t.Errorf("server received %d requests, want 2 (the base and one variant)", got)
+			}
+			got := make([]OperationResult, len(report.Operations))
+			for i, r := range report.Operations {
+				got[i] = OperationResult{ID: r.ID, Status: r.Status, Reason: r.Reason}
+			}
+			want := []OperationResult{
+				{ID: "POST /animals", Status: tt.want},
+				{ID: next, Status: StatusSkipped, Reason: SkipBudget},
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("Run() operations = %+v, want %+v", got, want)
+			}
+		})
+	}
+}

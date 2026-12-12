@@ -12,7 +12,15 @@ a finding, not that a request happened to trigger it.
 | M2 | Plan | Done |
 | M3 | Smoke run | Done |
 | M4 | Boundary values and response oracle | In progress |
-| | After M4 | Not started |
+| M5 | Valid values | Not started |
+| M6 | Authentication | Not started |
+| M7 | Concurrency | Not started |
+| M8 | Reports | Not started |
+| | Later | Not started |
+
+From M4 on, each milestone lists its tasks in order. The zoo is still the
+ground truth; the third-party targets of the experiments (the Petstore,
+PetClinic) measure coverage: how many operations a run reaches.
 
 ## M1. Contract
 
@@ -93,56 +101,144 @@ against the zoo.
 - Body variants are sent by default (`--boundaries=false` turns them off):
   after the valid request of an operation, one request per boundary value of
   each body property. They already send the inputs of BUG-002 and BUG-007,
-  and the zoo's answers show both bugs (experiment 001).
+  and the zoo's answers show both bugs (experiment 001). Both answers break
+  the response schema (`age` below its minimum, `stock` above its maximum),
+  so a schema check on the response is enough to report them.
 
-**Left.**
-- A response-body oracle: the response must fit its schema and echo what was
-  sent. This is what turns the requests above into findings.
-- Query, header and path variants.
-- `format` in the boundaries: an `int32` property gets edges up to `2^31-1`,
-  not `2^63-1` (experiment 002).
+**Tasks.**
+1. A schema validator for decoded JSON: type, `required`, `properties`,
+   `items`, `enum`, minimum and maximum, length; each violation with the path
+   of the value (`$.pets[0].age`).
+2. A fuzz test of the validator: no input makes it panic.
+3. A response-schema oracle: the body of a response must fit the schema
+   documented for its status.
+4. The oracle on by default in `specter run`; the zoo test expects BUG-002
+   and BUG-007.
+5. `format` in the boundaries: an `int32` property gets edges up to
+   `2^31-1`, not `2^63-1` (experiments 002 and 003).
+6. Experiment 004: the zoo, the Petstore and PetClinic with the new oracle.
 
 **Evidence.** `internal/generator` (2c802e1, 0e7adf8, fffbdf0),
 `internal/executor` (3dbc0cc, 365ed25).
 
-## After M4
+## M5. Valid values
+
+**Goal.** The base request uses what the contract says a valid value looks
+like, not only its type and length. On both third-party contracts a single
+`POST` refused for such a value hid most of the API (experiments 002 and
+003).
+
+**Done when.** On the Petstore and on PetClinic, no operation is skipped
+because its producer was refused a value that the contract describes
+(`example`, `default`, `format`, `pattern`, `readOnly`).
+
+**Tasks.**
+1. The contract model keeps `example`, `default` and `readOnly`.
+2. `readOnly` properties stay out of request bodies, even when `required`.
+3. The value of each input comes from the first source that has one: the
+   Pool, `example`, `default`, `enum`, a known `format`, `pattern`, then the
+   minimal value of today.
+4. Known formats: `date`, `date-time`, `email`, `uuid`, `uri`.
+5. Strings built from a `pattern`, with a property test: every generated
+   string matches its pattern.
+6. Benchmarks of the generators.
+7. A base array with one item instead of `[]`, and a non-empty string where
+   the empty one is refused (`findByTags`).
+8. Rerun experiments 002 and 003.
+
+## M6. Authentication
+
+**Goal.** Run against APIs that need credentials, which is most of them
+(Gitea, OWASP crAPI, VAmPI, RealWorld), without the secrets ever reaching
+the plan, the output or the logs.
+
+**Done when.** PetClinic with its security turned on reaches the same
+operations as without it, and no credential appears in the plan, the
+output or the logs of the run.
+
+**Tasks.**
+1. Credentials from the environment or a file, never from the plan: a
+   bearer token, basic auth, an API key in a header or the query.
+2. Applied to every request by the HTTP client, where the contract's
+   `securitySchemes` and `security` say they go.
+3. Secrets redacted in logs and findings.
+4. A login step: a request whose response gives the token (`POST /login`,
+   `response.body.token`), taken like any other value of the Pool.
+5. Experiment 005: PetClinic with security, then a target that needs a
+   login (VAmPI or crAPI).
+
+## M7. Concurrency
+
+**Goal.** Send requests in parallel at every level, by a pool of workers,
+and use it to find the races of the zoo.
+
+**Done when.** specter reports BUG-001 and BUG-008, a run with N workers
+gives the same report as with one on everything that is not a race, and the
+suite passes under the race detector.
+
+**Tasks.**
+1. An ADR: one dispatcher owns the plan's graph, the Pool, the budget and
+   the report; workers only send requests and judge them.
+2. The run as a dispatcher with one worker, giving the same results as the
+   serial run of today.
+3. The variants of a base sent by N workers, findings in a deterministic
+   order. Their budget is already decided before any is sent.
+4. Independent operations in parallel, each one as soon as its producers
+   are done; the consumers of a failed producer skipped.
+5. Destructive operations after every other one.
+6. `--concurrency`, and Ctrl+C ending the run with a partial report.
+7. Deterministic tests of the concurrent code.
+8. Concurrent replay of the same request: BUG-001 and BUG-008.
+9. A benchmark and a profile of a run, serial against N workers.
+10. The zoo tests of BUG-001 and BUG-008 fail now and then; make them
+    deterministic.
+
+## M8. Reports
+
+**Goal.** A report a person can read and a machine can use.
+
+**Done when.** The Petstore run shows its findings grouped (one line per
+operation and cause instead of 113), the same run writes a JSON report, and
+a finding can be replayed from it.
+
+**Tasks.**
+1. A JSON report (`--report out.json`).
+2. Repeated findings grouped by operation and cause.
+3. Operations tested only in part: when the budget cuts the variants, the
+   summary says how many were sent
+   (`partial: POST /animals: 1 of 2 variants sent`).
+4. Deterministic replay of a finding.
+
+## Later
 
 Not ordered yet. Each line names the zoo bugs it is meant to reach.
 
-- **Values the contract cannot give.** Seeds supplied to the run, or examples
-  from the contract, for values that a schema alone cannot produce (a known
-  species, so the feedings stop answering `422`). Unblocks BUG-008. On the
-  Petstore, the contract's `example` values would have let `POST /pet`
-  succeed, and six operations that depend on it (experiment 002). A base
-  array with one item instead of `[]` belongs here too.
+- **Query, header and path variants.** Body variants only today.
+- **Contracts as real generators write them.** A document with extra fields
+  (`info.license.extensions` from springdoc) is refused by the loader
+  (experiment 003).
 - **Path parameters bound by name.** The plan reads every path value from
   `response.body.id`, so `{username}` gets a numeric id (experiment 002). It
   should match the parameter to a property of the producer's response, and
-  fall back to `seeds_needed`.
+  fall back to `seeds_needed`. Producers outside the parent collection too
+  (`POST /api/owners/{ownerId}/pets` for `/api/pets/{petId}`, experiment
+  003).
+- **Seeds supplied to the run**, for values no contract can give (a species
+  the zoo feeds, so the feedings stop answering `422`). Unblocks BUG-008 on
+  the base.
 - **Long strings and invalid values.** Strings past the length a schema
   allows, values of the wrong type or outside an enum, repeated query
   parameters. BUG-005, BUG-006.
 - **Combinations of inputs.** The base sends only the required inputs and
   each variant changes one input, so faults that need two inputs at once are
   out of reach. A first step is one extra request per operation with every
-  optional input at its minimal value, which leaves the base and the other
-  variants as they are. BUG-003 needs more than that: two chosen values
+  optional input at its minimal value. BUG-003 needs more: two chosen values
   together (`start > 0` and `end` at the total).
-- **Concurrency.** Next after M3. The variants of a base sent in parallel
-  (their budget is already decided before any is sent, so goroutines never
-  race on it), with passed/failed decided once all of them are back and the
-  findings kept in a deterministic order. Then concurrent replay of the same
-  request, which is what finds BUG-001 and BUG-008.
 - **Differential and sequence oracles.** Compare a paginated list with the
-  full one, read after write across endpoints, and sequences of calls.
-  BUG-003, BUG-004, BUG-009.
+  full one, read after write across endpoints (it would have reported the
+  PetClinic create that overwrites a record, experiment 003), and sequences
+  of calls. BUG-003, BUG-004, BUG-009.
 - **Stateless baseline.** `--no-deps`, which ignores the plan's dependencies,
   to measure what the plan is worth.
-- **Reports.** Repeated findings grouped by operation and cause (the
-  Petstore run gave 114 findings for mostly one fault), a machine-readable
-  report, and deterministic replay of a finding. Operations tested only in
-  part: when the budget cuts the variants, the summary should say how many
-  were sent (`partial: POST /animals: 1 of 2 variants sent`), not only
-  passed or failed.
 - **Adaptive scheduling and the optional AI layer**, compared against the
   baselines above.

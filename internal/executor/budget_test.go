@@ -85,7 +85,7 @@ func TestRunBudgetKeepsTheFindings(t *testing.T) {
 
 	p, c := getOps("/a", "/b", "/c")
 
-	findings, err := New(Config{
+	report, err := New(Config{
 		BaseURL: mustParse(t, srv.URL),
 		Budget:  2,
 		Oracles: []oracle.Oracle{oracle.SimpleOracle{}},
@@ -94,8 +94,8 @@ func TestRunBudgetKeepsTheFindings(t *testing.T) {
 		t.Fatalf("Run() error = %v, want nil", err)
 	}
 
-	if len(findings) != 2 {
-		t.Errorf("Run() returned %d findings, want 2 (one per request sent): %+v", len(findings), findings)
+	if len(report.Findings) != 2 {
+		t.Errorf("Run() returned %d findings, want 2 (one per request sent): %+v", len(report.Findings), report.Findings)
 	}
 }
 

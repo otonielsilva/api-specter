@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -19,10 +20,14 @@ import (
 // on purpose: the feedings answer 422 because the animal's species, built
 // from a free-text schema, is not one the zoo feeds (experiment 001).
 //
-// The request counts are the ones of experiment 001. Without boundaries it is
-// one request per operation of the plan, so a lower count means an operation
-// was skipped. With boundaries the count also depends on the generator: when
-// it changes on purpose, update the number here and in the experiment.
+// The run ends with a summary of the operations, so the user sees the
+// criterion too: how many passed, failed and were skipped, and why each
+// skipped one was. Without --include-destructive the two DELETEs are skipped,
+// and the summary has to say so.
+//
+// The request counts are the ones of experiment 001. With boundaries the
+// count also depends on the generator: when it changes on purpose, update the
+// number here and in the experiment.
 func TestRunCmdAgainstTheZoo(t *testing.T) {
 	zooPlan := filepath.Join("..", "plan", "testdata", "zoo.plan.json")
 	zooSpec := filepath.Join("..", "zoo", "openapi.yaml")
@@ -30,11 +35,39 @@ func TestRunCmdAgainstTheZoo(t *testing.T) {
 
 	tests := []struct {
 		name         string
-		boundaries   string
+		args         []string
+		wantLines    []string // stdout after the first line, the plan summary
 		wantRequests int64
 	}{
-		{name: "base requests only", boundaries: "false", wantRequests: 15},
-		{name: "with boundary variants", boundaries: "true", wantRequests: 98},
+		{
+			name: "base requests only",
+			args: []string{"--include-destructive", "--boundaries=false"},
+			wantLines: []string{
+				finding,
+				"15 operations: 14 passed, 1 failed, 0 skipped",
+			},
+			wantRequests: 15,
+		},
+		{
+			name: "with boundary variants",
+			args: []string{"--include-destructive", "--boundaries=true"},
+			wantLines: []string{
+				finding,
+				"15 operations: 14 passed, 1 failed, 0 skipped",
+			},
+			wantRequests: 98,
+		},
+		{
+			name: "destructive operations left out",
+			args: []string{"--boundaries=false"},
+			wantLines: []string{
+				finding,
+				"15 operations: 12 passed, 1 failed, 2 skipped",
+				"skipped: DELETE /animals/{id}: destructive",
+				"skipped: DELETE /feeds/{id}: destructive",
+			},
+			wantRequests: 13,
+		},
 	}
 
 	for _, tt := range tests {
@@ -48,20 +81,16 @@ func TestRunCmdAgainstTheZoo(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 
-			args := []string{
-				"--plan", zooPlan, "--spec", zooSpec, "--base-url", srv.URL,
-				"--include-destructive", "--seed", "1", "--boundaries=" + tt.boundaries,
-			}
+			args := append([]string{"--plan", zooPlan, "--spec", zooSpec, "--base-url", srv.URL, "--seed", "1"}, tt.args...)
 			var stdout, stderr bytes.Buffer
 			err := runCmd(t.Context(), args, &stdout, &stderr)
 
 			if !errors.Is(err, ErrFindings) {
 				t.Fatalf("runCmd(%v) = %v, want ErrFindings\nstderr: %s", args, err, stderr.String())
 			}
-			// The first line is the summary of the run, the rest are findings.
 			lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
-			if got := lines[1:]; len(got) != 1 || got[0] != finding {
-				t.Errorf("findings = %q, want only %q", got, finding)
+			if got := lines[1:]; !slices.Equal(got, tt.wantLines) {
+				t.Errorf("stdout after the plan line =\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(tt.wantLines, "\n"))
 			}
 			if got := requests.Load(); got != tt.wantRequests {
 				t.Errorf("zoo received %d requests, want %d", got, tt.wantRequests)
@@ -103,9 +132,13 @@ func TestRunCmdUsesBothOracles(t *testing.T) {
 			t.Errorf("stdout has no line %q\nstdout: %s", want, stdout.String())
 		}
 	}
-	// No other oracle is on: every finding is one of the two.
+	// No other oracle is on: every finding is one of the two. The lines
+	// after the findings are the summary of the operations.
 	lines := strings.Split(strings.TrimSpace(stdout.String()), "\n")
 	for _, line := range lines[1:] {
+		if strings.Contains(line, " operations: ") {
+			break
+		}
 		if !strings.HasPrefix(line, "simple: ") && !strings.HasPrefix(line, "contract: ") {
 			t.Errorf("finding %q is not from simple or contract", line)
 		}

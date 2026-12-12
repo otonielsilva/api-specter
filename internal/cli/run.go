@@ -131,17 +131,45 @@ func runCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 
 	e := executor.New(config)
 
-	findings, err := e.Run(ctx, p, doc)
+	report, err := e.Run(ctx, p, doc)
 	if err != nil {
 		return fmt.Errorf("run: %w", err)
 	}
 
-	for _, f := range findings {
+	for _, f := range report.Findings {
 		fmt.Fprintf(stdout, "%s: %s: %s\n", f.Oracle, f.Operation, f.Message)
 	}
 
-	if len(findings) > 0 {
-		return fmt.Errorf("run: %d findings: %w", len(findings), ErrFindings)
+	passed := 0
+	failed := 0
+	skipped := 0
+	for _, op := range report.Operations {
+		switch op.Status {
+		case executor.StatusPassed:
+			passed++
+		case executor.StatusFailed:
+			failed++
+		case executor.StatusSkipped:
+			skipped++
+		}
+	}
+	fmt.Fprintf(stdout, "%d operations: %d passed, %d failed, %d skipped\n", len(report.Operations),
+		passed, failed, skipped)
+	// Every skipped operation says why, so the user sees what was not tested
+	// without --verbose.
+	for _, op := range report.Operations {
+		if op.Status != executor.StatusSkipped {
+			continue
+		}
+		line := fmt.Sprintf("skipped: %s: %s", op.ID, op.Reason)
+		if op.Detail != "" {
+			line += ": " + op.Detail
+		}
+		fmt.Fprintln(stdout, line)
+	}
+
+	if len(report.Findings) > 0 {
+		return fmt.Errorf("run: %d findings: %w", len(report.Findings), ErrFindings)
 	}
 
 	return nil

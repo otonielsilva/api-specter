@@ -97,10 +97,15 @@ func New(cfg Config) *Executor {
 // A failed request is not a failed run: transport errors and non-2xx
 // responses are exchanges for the oracles to judge. Run returns an error
 // only when it cannot continue.
-func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) ([]oracle.Finding, error) {
+func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) (Report, error) {
+	report := Report{
+		Findings:   []oracle.Finding{},
+		Operations: []OperationResult{},
+	}
+
 	// Check the config before using it: a nil BaseURL would panic in do.
 	if e.cfg.BaseURL == nil {
-		return nil, ErrNoBaseURL
+		return report, ErrNoBaseURL
 	}
 
 	// Not an error: the requests are still sent, but nothing judges them.
@@ -114,7 +119,6 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 	for _, op := range c.Operations {
 		byID[op.BuildID()] = op
 	}
-	findings := []oracle.Finding{}
 
 	producers := extract(p)
 	pool := NewPool()
@@ -122,34 +126,49 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 	// sent counts the requests that went out, for Config.Budget.
 	sent := 0
 
-	for _, id := range p.Order {
+	// skip records that operation id was not sent, and why. detail is the
+	// error that caused it, or nil when the reason says it all.
+	skip := func(id string, reason SkipReason, detail error) {
+		result := OperationResult{ID: id, Status: StatusSkipped, Reason: reason}
+		if detail != nil {
+			result.Detail = detail.Error()
+		}
+		report.Operations = append(report.Operations, result)
+	}
+
+	for i, id := range p.Order {
 		// Stop when the run is cancelled; otherwise every remaining request
 		// would fail and be reported as a finding.
 		if err := ctx.Err(); err != nil {
-			return findings, fmt.Errorf("executor: %w", err)
+			return report, fmt.Errorf("executor: %w", err)
 		}
 
 		// The budget is spent: stop and return what was found so far. Reaching
 		// it is how a bounded run ends, not an error.
 		if e.cfg.Budget > 0 && sent >= e.cfg.Budget {
 			slog.Debug("budget spent, stopping", "budget", e.cfg.Budget)
+			for _, rest := range p.Order[i:] {
+				skip(rest, SkipBudget, nil)
+			}
 			break
 		}
 
 		operator := p.Operations[id]
 		if !operator.Enabled {
+			skip(id, SkipDisabled, nil)
 			continue
 		}
 
 		if !e.cfg.IncludeDestructive && slices.Contains(operator.Tags, plan.TagDestructive) {
 			slog.Debug("skipping destructive operation, use --include-destructive", "operation", id)
+			skip(id, SkipDestructive, nil)
 			continue
 		}
 
 		// A missing operation means the plan is stale against the spec.
 		op, ok := byID[id]
 		if !ok {
-			return nil, fmt.Errorf("executor: %w: %q", ErrUnknownOperation, id)
+			return report, fmt.Errorf("executor: %w: %q", ErrUnknownOperation, id)
 		}
 
 		// An operation whose path parameters have no usable value is skipped:
@@ -158,28 +177,39 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 		values, err := pathValues(op, operator, pool)
 		if err != nil {
 			slog.Debug("skipping operation", "operation", id, "error", err)
+			skip(id, SkipMissingValue, err)
 			continue
 		}
 		path, err := resolvePath(op.Path, values)
 		if err != nil {
 			slog.Debug("skipping operation", "operation", id, "error", err)
+			skip(id, SkipMissingValue, err)
 			continue
 		}
 
 		bodyValuesFromProducer, err := bodyValues(op, operator, pool)
 		if err != nil {
 			slog.Debug("skipping error in body values from producer", "operation", id, "error", err)
+			skip(id, SkipMissingValue, err)
 			continue
 		}
 
 		exchange := e.exchange(ctx, op, path, bodyValuesFromProducer, nil) //  Submits base request
 
-		// Only a request that was built and handed to the client costs budget,
-		// even when the transport then failed. An operation skipped before this
-		// point, or whose body could not be built, costs nothing.
-		if exchange.Request != nil {
-			sent++
+		// A base request that cannot be built (body, query or header) is not
+		// sent and costs no budget: the fault is specter's, not the API's.
+		if exchange.Request == nil {
+			slog.Debug("skipping operation", "operation", id, "error", exchange.Err)
+			skip(id, SkipUnbuildable, exchange.Err)
+			continue
 		}
+		// A request handed to the client costs budget, even when the transport
+		// then failed.
+		sent++
+
+		// The operation failed when it adds a finding, from the base or from
+		// a variant.
+		before := len(report.Findings)
 		if exchange.Err != nil {
 			// Not fatal: a transport error or a timeout is an exchange, and
 			// the oracles judge it like any other.
@@ -198,7 +228,7 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 				}
 			}
 		}
-		findings = append(findings, e.judge(exchange)...)
+		report.Findings = append(report.Findings, e.judge(exchange)...)
 
 		if e.cfg.Boundaries && successBase {
 			variants, err := generator.Variants(op.Params, op.Bodies[jsonMedia])
@@ -219,19 +249,28 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 
 				if e.cfg.Budget > 0 && sent >= e.cfg.Budget {
 					slog.Debug("budget spent, stopping", "budget", e.cfg.Budget)
-					return findings, nil
+					for _, rest := range p.Order[i:] {
+						skip(rest, SkipBudget, nil)
+					}
+					return report, nil
 				}
 
 				ex := e.exchange(ctx, op, path, bodyValuesFromProducer, &v)
 				if ex.Request != nil {
 					sent++
 				}
-				findings = append(findings, e.judge(ex)...)
+				report.Findings = append(report.Findings, e.judge(ex)...)
 			}
 		}
+
+		status := StatusPassed
+		if len(report.Findings) > before {
+			status = StatusFailed
+		}
+		report.Operations = append(report.Operations, OperationResult{ID: id, Status: status})
 	}
 
-	return findings, nil
+	return report, nil
 }
 
 // sameAsBase reports whether v sets an input to the value the base request

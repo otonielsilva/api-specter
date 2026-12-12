@@ -60,12 +60,12 @@ func TestRunTransportFailureIsAFinding(t *testing.T) {
 
 		p, c := getAnimals()
 
-		got, err := New(Config{BaseURL: base, Oracles: []oracle.Oracle{oracle.SimpleOracle{}}}).Run(context.Background(), p, c)
+		report, err := New(Config{BaseURL: base, Oracles: []oracle.Oracle{oracle.SimpleOracle{}}}).Run(context.Background(), p, c)
 		if err != nil {
 			t.Fatalf("Run() error = %v, want nil", err)
 		}
-		if len(got) != 1 {
-			t.Fatalf("Run() returned %d findings, want 1: %+v", len(got), got)
+		if len(report.Findings) != 1 {
+			t.Fatalf("Run() returned %d findings, want 1: %+v", len(report.Findings), report.Findings)
 		}
 	})
 
@@ -87,14 +87,14 @@ func TestRunTransportFailureIsAFinding(t *testing.T) {
 		ex := New(Config{BaseURL: mustParse(t, srv.URL), RequestTimeout: 50 * time.Millisecond, Oracles: []oracle.Oracle{oracle.SimpleOracle{}}})
 
 		start := time.Now()
-		got, err := ex.Run(context.Background(), p, c)
+		report, err := ex.Run(context.Background(), p, c)
 		elapsed := time.Since(start)
 
 		if err != nil {
 			t.Fatalf("Run() error = %v, want nil", err)
 		}
-		if len(got) != 1 {
-			t.Fatalf("Run() returned %d findings, want 1: %+v", len(got), got)
+		if len(report.Findings) != 1 {
+			t.Fatalf("Run() returned %d findings, want 1: %+v", len(report.Findings), report.Findings)
 		}
 		// The timeout is 50ms. Anything near the 10s default means the
 		// per-request deadline was not applied.
@@ -230,13 +230,13 @@ func TestRunWithoutOraclesWarns(t *testing.T) {
 
 	p, c := getAnimals()
 
-	got, err := New(Config{BaseURL: mustParse(t, srv.URL)}).Run(context.Background(), p, c)
+	report, err := New(Config{BaseURL: mustParse(t, srv.URL)}).Run(context.Background(), p, c)
 	if err != nil {
 		t.Fatalf("Run() error = %v, want nil", err)
 	}
 
-	if len(got) != 0 {
-		t.Errorf("Run() returned %d findings, want 0: %+v", len(got), got)
+	if len(report.Findings) != 0 {
+		t.Errorf("Run() returned %d findings, want 0: %+v", len(report.Findings), report.Findings)
 	}
 	if n := hits.Load(); n != 1 {
 		t.Errorf("server got %d requests, want 1", n)
@@ -392,7 +392,7 @@ func TestRunSkipsWhenBodyCannotBeBuilt(t *testing.T) {
 		Operations: map[string]plan.Operator{id: {Enabled: true}},
 	}
 
-	got, err := New(Config{BaseURL: mustParse(t, srv.URL), Oracles: []oracle.Oracle{oracle.SimpleOracle{}}}).
+	report, err := New(Config{BaseURL: mustParse(t, srv.URL), Oracles: []oracle.Oracle{oracle.SimpleOracle{}}}).
 		Run(context.Background(), p, c)
 	if err != nil {
 		t.Fatalf("Run() error = %v, want nil", err)
@@ -400,8 +400,8 @@ func TestRunSkipsWhenBodyCannotBeBuilt(t *testing.T) {
 	if n := hits.Load(); n != 0 {
 		t.Errorf("server received %d requests, want 0", n)
 	}
-	if len(got) != 0 {
-		t.Errorf("findings = %v, want none", got)
+	if len(report.Findings) != 0 {
+		t.Errorf("findings = %v, want none", report.Findings)
 	}
 }
 
@@ -430,7 +430,7 @@ func TestRunSkipsWhenRequiredBodyIsNotJSON(t *testing.T) {
 		Operations: map[string]plan.Operator{id: {Enabled: true}},
 	}
 
-	got, err := New(Config{BaseURL: mustParse(t, srv.URL), Oracles: []oracle.Oracle{oracle.SimpleOracle{}}}).
+	report, err := New(Config{BaseURL: mustParse(t, srv.URL), Oracles: []oracle.Oracle{oracle.SimpleOracle{}}}).
 		Run(context.Background(), p, c)
 	if err != nil {
 		t.Fatalf("Run() error = %v, want nil", err)
@@ -438,8 +438,8 @@ func TestRunSkipsWhenRequiredBodyIsNotJSON(t *testing.T) {
 	if n := hits.Load(); n != 0 {
 		t.Errorf("server received %d requests, want 0", n)
 	}
-	if len(got) != 0 {
-		t.Errorf("findings = %v, want none", got)
+	if len(report.Findings) != 0 {
+		t.Errorf("findings = %v, want none", report.Findings)
 	}
 }
 

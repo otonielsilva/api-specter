@@ -1,0 +1,12 @@
+# Target of experiment 003: Spring PetClinic REST.
+#
+#   docker compose -f docs/experiments/003-petclinic/docker-compose.yml up -d
+#
+# Bound to loopback only, so specter needs no --allow-remote. Port 9966 is
+# the image's own. It uses an in-memory database with sample data, so a
+# restart gives a fresh state. Pinned by digest: the image has no version tag.
+services:
+  petclinic:
+    image: springcommunity/spring-petclinic-rest@sha256:fdd3213074d50a163ef2d957289443af1d02a04c798555ccb4ff687a69e4ee96
+    ports:
+      - "127.0.0.1:9966:9966"

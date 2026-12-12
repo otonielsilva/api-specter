@@ -10,7 +10,7 @@ a finding, not that a request happened to trigger it.
 |---|---|---|
 | M1 | Contract | Done |
 | M2 | Plan | Done |
-| M3 | Smoke run | Done |
+| M3 | Smoke run | Almost done |
 | M4 | Boundary values and response oracle | In progress |
 | | After M4 | Not started |
 
@@ -49,7 +49,7 @@ contract oracles, and the exit code tells CI whether something was found.
 value, and the only findings left are ones the zoo causes on purpose. M3 does
 not have to find planted bugs: zoo 0 of 9 is the expected result.
 
-**State.** Done. The base request of every operation is valid for the
+**State.** The base request of every operation is valid for the
 contract: path and body values from the Pool, minimal valid bodies, and every
 required query parameter and header with its minimal value. Every exchange is
 judged by `SimpleOracle` and `ContractOracle`. `--budget`, `--timeout`,
@@ -66,6 +66,16 @@ The criterion is a test: `TestRunCmdAgainstTheZoo` runs the CLI with the
 reviewed plan against the real zoo and expects every operation sent and that
 one finding only; `TestRunCmdUsesBothOracles` checks that both oracles judge
 the run.
+
+The run ends with a summary of the operations (passed, failed, skipped) and
+the reason for each skipped one, so the user of the CLI sees the criterion
+too, not only the test.
+
+**Left.**
+- When the budget runs out among the variants of an operation, that
+  operation is reported as skipped although its base was sent. The budget of
+  the variants has to be decided before they are sent, which is also what
+  sending them in parallel will need.
 
 **Evidence.** `internal/executor`, `internal/oracle` (77c2987, 29f4abe,
 96a9501, 054ebd0, 7446823, 816e709, 31a4f0f), required query parameters and

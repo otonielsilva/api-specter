@@ -10,7 +10,7 @@ a finding, not that a request happened to trigger it.
 |---|---|---|
 | M1 | Contract | Done |
 | M2 | Plan | Done |
-| M3 | Smoke run | Almost done |
+| M3 | Smoke run | Done |
 | M4 | Boundary values and response oracle | In progress |
 | | After M4 | Not started |
 
@@ -49,7 +49,7 @@ contract oracles, and the exit code tells CI whether something was found.
 value, and the only findings left are ones the zoo causes on purpose. M3 does
 not have to find planted bugs: zoo 0 of 9 is the expected result.
 
-**State.** The base request of every operation is valid for the
+**State.** Done. The base request of every operation is valid for the
 contract: path and body values from the Pool, minimal valid bodies, and every
 required query parameter and header with its minimal value. Every exchange is
 judged by `SimpleOracle` and `ContractOracle`. `--budget`, `--timeout`,
@@ -69,17 +69,15 @@ the run.
 
 The run ends with a summary of the operations (passed, failed, skipped) and
 the reason for each skipped one, so the user of the CLI sees the criterion
-too, not only the test.
-
-**Left.**
-- When the budget runs out among the variants of an operation, that
-  operation is reported as skipped although its base was sent. The budget of
-  the variants has to be decided before they are sent, which is also what
-  sending them in parallel will need.
+too, not only the test. An operation whose base was sent is passed or failed
+even when the budget cuts its variants short: how many variants fit is
+decided before any is sent, so only the operations after it are skipped for
+the budget.
 
 **Evidence.** `internal/executor`, `internal/oracle` (77c2987, 29f4abe,
 96a9501, 054ebd0, 7446823, 816e709, 31a4f0f), required query parameters and
-headers (87a15af, 85516e2, 418285b), the end-to-end tests (61dbd03).
+headers (87a15af, 85516e2, 418285b), the end-to-end tests (61dbd03), the run
+summary (1859123, 28e773b).
 
 ## M4. Boundary values and response oracle
 
@@ -130,8 +128,11 @@ Not ordered yet. Each line names the zoo bugs it is meant to reach.
   optional input at its minimal value, which leaves the base and the other
   variants as they are. BUG-003 needs more than that: two chosen values
   together (`start > 0` and `end` at the total).
-- **Concurrency.** Variants sent by a worker pool, and concurrent replay of
-  the same request. BUG-001, BUG-008.
+- **Concurrency.** Next after M3. The variants of a base sent in parallel
+  (their budget is already decided before any is sent, so goroutines never
+  race on it), with passed/failed decided once all of them are back and the
+  findings kept in a deterministic order. Then concurrent replay of the same
+  request, which is what finds BUG-001 and BUG-008.
 - **Differential and sequence oracles.** Compare a paginated list with the
   full one, read after write across endpoints, and sequences of calls.
   BUG-003, BUG-004, BUG-009.
@@ -139,6 +140,9 @@ Not ordered yet. Each line names the zoo bugs it is meant to reach.
   to measure what the plan is worth.
 - **Reports.** Repeated findings grouped by operation and cause (the
   Petstore run gave 114 findings for mostly one fault), a machine-readable
-  report, and deterministic replay of a finding.
+  report, and deterministic replay of a finding. Operations tested only in
+  part: when the budget cuts the variants, the summary should say how many
+  were sent (`partial: POST /animals: 1 of 2 variants sent`), not only
+  passed or failed.
 - **Adaptive scheduling and the optional AI layer**, compared against the
   baselines above.

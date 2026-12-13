@@ -157,13 +157,18 @@ operations as without it, and no credential appears in the plan, the
 output or the logs of the run.
 
 **Tasks.**
-1. Credentials from the environment or a file, never from the plan: a
-   bearer token, basic auth, an API key in a header or the query.
-2. Applied to every request by the HTTP client, where the contract's
-   `securitySchemes` and `security` say they go.
-3. Secrets redacted in logs and findings.
+1. Static credentials, first and ahead of M4 because they open most targets:
+   `--header "Name: value"`, repeatable, sent on every request, its value
+   never written to the output or the logs. It covers a bearer token, basic
+   auth and an API key in a header, obtained outside specter.
+2. Credentials from the environment or a file, never from the plan, applied
+   only where the contract's `securitySchemes` and `security` say they go;
+   an API key in the query.
+3. Secrets redacted everywhere, by a type that cannot be printed by
+   accident.
 4. A login step: a request whose response gives the token (`POST /login`,
-   `response.body.token`), taken like any other value of the Pool.
+   `response.body.token`), taken like any other value of the Pool, and
+   refreshed when it expires.
 5. Experiment 005: PetClinic with security, then a target that needs a
    login (VAmPI or crAPI).
 

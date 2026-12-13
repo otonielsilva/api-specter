@@ -26,6 +26,7 @@ import (
 func runCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	var headers headerFlag
 
 	planFile := fs.String("plan", "", "path to the plan file")
 	spec := fs.String("spec", "", "path to the OpenAPI document (overrides spec.path in the plan)")
@@ -37,6 +38,8 @@ func runCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	includeDestructive := fs.Bool("include-destructive", false, "also send the operations tagged destructive, such as DELETE")
 	allowRemote := fs.Bool("allow-remote", false, "send requests to a target that is not on this machine (by default only loopback targets are allowed)")
 	boundaries := fs.Bool("boundaries", true, "also send the boundary values of each input; false sends only the base request")
+
+	fs.Var(&headers, "header", "header sent on every request, as \"Name: value\"; repeat it for more headers (its value is never printed)")
 
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -80,6 +83,16 @@ func runCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		fmt.Fprintln(stderr, "run: --timeout must not be negative")
 		fs.Usage()
 		return fmt.Errorf("run: --timeout must not be negative: %w", ErrUsage)
+	}
+
+	// The messages name the position of the --header, never its value: a
+	// malformed header is still likely to hold a secret.
+	for i, h := range headers {
+		if _, _, ok := parseHeader(h); !ok {
+			fmt.Fprintf(stderr, "run: --header #%d must be \"Name: value\" with a valid name and value\n", i+1)
+			fs.Usage()
+			return fmt.Errorf("run: --header #%d is not \"Name: value\": %w", i+1, ErrUsage)
+		}
 	}
 
 	setupLogger(stderr, *verbose)

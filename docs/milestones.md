@@ -157,7 +157,7 @@ operations as without it, and no credential appears in the plan, the
 output or the logs of the run.
 
 **Tasks.**
-1. Static credentials, first and ahead of M4 because they open most targets:
+1. Done, ahead of M4 because it opens most targets. Static credentials:
    `--header "Name: value"`, repeatable, sent on every request, its value
    never written to the output or the logs. It covers a bearer token, basic
    auth and an API key in a header, obtained outside specter.

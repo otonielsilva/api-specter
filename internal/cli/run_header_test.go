@@ -13,6 +13,66 @@ import (
 	"testing"
 )
 
+// --header "Name: value" adds a header to every request of a run: the base
+// requests and the variants. It is how a run gets static credentials (a
+// bearer token, basic auth, an API key in a header) obtained outside
+// specter. The flag can be repeated, one header each time.
+func TestRunCmdSendsHeaders(t *testing.T) {
+	tests := []struct {
+		name    string
+		headers []string            // values of --header, in order
+		want    map[string][]string // header -> values on every request
+	}{
+		{
+			name:    "one header",
+			headers: []string{"Authorization: Bearer s3cr3t"},
+			want:    map[string][]string{"Authorization": {"Bearer s3cr3t"}},
+		},
+		{
+			name:    "two headers",
+			headers: []string{"Authorization: Bearer s3cr3t", "X-Tenant: acme"},
+			want:    map[string][]string{"Authorization": {"Bearer s3cr3t"}, "X-Tenant": {"acme"}},
+		},
+		{
+			// Only the space after the colon is part of the syntax; the value
+			// is kept as it is, colons included.
+			name:    "value with a colon",
+			headers: []string{"X-Api-Key: a:b:c"},
+			want:    map[string][]string{"X-Api-Key": {"a:b:c"}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, received := headerServer(t)
+
+			args := zooRunArgs(srv.URL)
+			for _, h := range tt.headers {
+				args = append(args, "--header", h)
+			}
+			var stdout, stderr bytes.Buffer
+			if err := runCmd(t.Context(), args, &stdout, &stderr); err != nil && !errors.Is(err, ErrFindings) {
+				t.Fatalf("runCmd(%v) = %v, want nil or ErrFindings\nstderr: %s", args, err, stderr.String())
+			}
+
+			hits := received()
+			// The zoo plan against a server that answers {} to everything
+			// sends the GETs, POST /animals and POST /feeds, and the body
+			// variants of both POSTs.
+			if len(hits) < 10 {
+				t.Fatalf("server received %d requests, want the base requests and variants", len(hits))
+			}
+			for i, h := range hits {
+				for name, want := range tt.want {
+					if got := h.Values(name); !slices.Equal(got, want) {
+						t.Errorf("request %d: header %s = %q, want %q", i+1, name, got, want)
+					}
+				}
+			}
+		})
+	}
+}
+
 // A --header that is not "Name: value" is a usage error, found before any
 // request is sent. The message names the flag but never repeats the value:
 // a malformed header is still likely to hold a secret.

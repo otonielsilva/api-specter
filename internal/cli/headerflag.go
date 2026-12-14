@@ -32,7 +32,8 @@ func (h *headerFlag) Set(value string) error {
 // parseHeader splits a --header value "Name: value" at its first colon, so the
 // value may hold colons of its own, and trims the spaces around both parts. It
 // reports false when there is no colon, or when the name or the value would be
-// refused by net/http when the request is sent.
+// refused by net/http when the request is sent. An empty value is accepted,
+// as HTTP allows it.
 func parseHeader(raw string) (name, value string, ok bool) {
 	name, value, found := strings.Cut(raw, ":")
 	if !found {

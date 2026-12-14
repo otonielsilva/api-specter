@@ -174,3 +174,35 @@ PetClinic also showed what 002 could not:
 | `format` (`int32`) in the boundaries | M4 | already listed; here it found a real `500` |
 | Grouping repeated findings | After M4: reports | already listed |
 | Producer for `/api/pets/{petId}` (`POST /api/owners/{ownerId}/pets`) | After M4: path parameters bound by name | the parent-collection rule does not see it |
+
+## Rerun: security on, with `--header`
+
+Run on 2026-12-13, after `--header` (a3b230d). The same image started with
+`PETCLINIC_SECURITY_ENABLE=true`, which puts every endpoint behind basic auth
+(`admin`/`admin`, a user of the sample data). The plan, the spec copy and the
+flags are the ones above, boundaries on, a fresh server for each run:
+
+```sh
+docker run -d -p 127.0.0.1:9966:9966 -e PETCLINIC_SECURITY_ENABLE=true \
+  springcommunity/spring-petclinic-rest@sha256:fdd3213074d50a163ef2d957289443af1d02a04c798555ccb4ff687a69e4ee96
+specter run --plan petclinic.plan.json \
+  --spec docs/experiments/003-petclinic/openapi.no-extensions.json \
+  --base-url http://127.0.0.1:9966/petclinic --include-destructive --seed 1 \
+  --header "Authorization: Basic $(printf admin:admin | base64)"
+```
+
+| | Security off (above) | Security on, no `--header` | Security on, `--header` |
+|---|---|---|---|
+| Operations | 10 passed, 13 failed, 20 skipped | 0 passed, 20 failed, 23 skipped | 10 passed, 13 failed, 20 skipped |
+| Findings | 36 | 40: every request answered `401` | 36 |
+| Requests | 35 | — | 35 |
+
+Without credentials every operation that is sent gets a `401`, so no
+producer succeeds and everything that needs an id is skipped. With
+`--header` the run is the same as with security off, finding for finding.
+A run with `--verbose` logged the 35 requests and neither stdout nor stderr
+held the encoded credential.
+
+The contract does not document `401` or a security scheme, so the
+unauthenticated run reports 20 contract findings. That is the contract being
+silent about security, not a fault of specter.

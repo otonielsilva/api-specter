@@ -116,7 +116,7 @@ against the zoo.
    and BUG-007.
 5. `format` in the boundaries: an `int32` property gets edges up to
    `2^31-1`, not `2^63-1` (experiments 002 and 003).
-6. Experiment 004: the zoo, the Petstore and PetClinic with the new oracle.
+6. An experiment: the zoo, the Petstore and PetClinic with the new oracle.
 
 **Evidence.** `internal/generator` (2c802e1, 0e7adf8, fffbdf0),
 `internal/executor` (3dbc0cc, 365ed25).
@@ -169,8 +169,9 @@ output or the logs of the run.
 4. A login step: a request whose response gives the token (`POST /login`,
    `response.body.token`), taken like any other value of the Pool, and
    refreshed when it expires.
-5. Experiment 005: PetClinic with security, then a target that needs a
-   login (VAmPI or crAPI).
+5. Experiments: PetClinic with security on (003, done with a static
+   header) and VAmPI with a token obtained by hand (004, done); then a
+   target that needs the login step (crAPI).
 
 ## M7. Concurrency
 

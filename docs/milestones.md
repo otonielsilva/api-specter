@@ -223,6 +223,9 @@ Not ordered yet. Each line names the zoo bugs it is meant to reach.
 - **Contracts as real generators write them.** A document with extra fields
   (`info.license.extensions` from springdoc) is refused by the loader
   (experiment 003).
+- **Swagger 2.0 contracts**, converted to OpenAPI 3 on load. Many older APIs
+  publish only a 2.0 document (Gitea, for instance). After M5, so the
+  converted contracts meet the generators that use `example` and `default`.
 - **Path parameters bound by name.** The plan reads every path value from
   `response.body.id`, so `{username}` gets a numeric id (experiment 002). It
   should match the parameter to a property of the producer's response, and

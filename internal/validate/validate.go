@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"reflect"
 	"slices"
 	"strconv"
+	"unicode/utf8"
 
 	"github.com/otonielsilva/api-specter/internal/contract"
 )
@@ -53,28 +55,129 @@ func validate(s *contract.Schema, v any, path string) []Violation {
 		return violations
 	}
 
-	if list, ok := v.([]any); ok {
-		for i, item := range list {
-			violations = append(violations, validate(s.Items, item, path+"["+strconv.Itoa(i)+"]")...)
+	switch x := v.(type) {
+	case float64:
+		violations = append(violations, checkNumber(s, x, path)...)
+	case string:
+		violations = append(violations, checkString(s, x, path)...)
+	case []any:
+		violations = append(violations, checkArray(s, x, path)...)
+	case map[string]any:
+		violations = append(violations, checkObject(s, x, path)...)
+	}
+	// The enum comes after the rules of the type, whatever the type is.
+	violations = append(violations, checkEnum(s, v, path)...)
+	return violations
+}
+
+// checkEnum reports an "enum" violation when s lists the values it accepts
+// and v is none of them. The values are compared with reflect.DeepEqual,
+// because == panics when both sides hold a map or a slice, as an enum of
+// objects does.
+func checkEnum(s *contract.Schema, v any, path string) []Violation {
+	if len(s.Enum) == 0 {
+		return nil
+	}
+	equal := func(e any) bool { return reflect.DeepEqual(e, v) }
+	if slices.ContainsFunc(s.Enum, equal) {
+		return nil
+	}
+	return []Violation{{
+		Path:    path,
+		Rule:    "enum",
+		Message: fmt.Sprintf("%v is not one of %v", v, s.Enum),
+	}}
+}
+
+// checkString reports the length bounds of s that str is outside of. Both
+// bounds are inclusive, and the length counts characters (runes), not bytes:
+// "ação" is 4 long, though it takes 6 bytes.
+func checkString(s *contract.Schema, n string, path string) []Violation {
+	violations := []Violation{}
+	length := uint64(utf8.RuneCountInString(n)) //nolint:gosec // a count is never negative
+	if s.MinLength != nil && *s.MinLength > length {
+		violations = append(violations, Violation{
+			Path:    path,
+			Rule:    "minLength",
+			Message: fmt.Sprintf("length %d is below the minimum %d", length, *s.MinLength),
+		})
+	}
+	if s.MaxLength != nil && *s.MaxLength < length {
+		violations = append(violations, Violation{
+			Path:    path,
+			Rule:    "maxLength",
+			Message: fmt.Sprintf("length %d is above the maximum %d", length, *s.MaxLength),
+		})
+	}
+	return violations
+}
+
+// checkNumber reports the bounds of s that n is outside of. Both bounds are
+// inclusive, and an integer is checked as the float64 it was decoded into.
+func checkNumber(s *contract.Schema, n float64, path string) []Violation {
+	var violations []Violation
+	if s.Min != nil && n < *s.Min {
+		violations = append(violations, Violation{
+			Path:    path,
+			Rule:    "minimum",
+			Message: fmt.Sprintf("%v is below the minimum %v", n, *s.Min),
+		})
+	}
+	if s.Max != nil && n > *s.Max {
+		violations = append(violations, Violation{
+			Path:    path,
+			Rule:    "maximum",
+			Message: fmt.Sprintf("%v is above the maximum %v", n, *s.Max),
+		})
+	}
+	return violations
+}
+
+// checkArray reports the item counts of s that list is outside of, then the
+// violations of each item against s.Items, in index order.
+func checkArray(s *contract.Schema, list []any, path string) []Violation {
+	violations := []Violation{}
+	length := uint64(len(list))
+	if s.MinItems != nil && *s.MinItems > length {
+		violations = append(violations, Violation{
+			Path:    path,
+			Rule:    "minItems",
+			Message: fmt.Sprintf("%v items, below the minimum %v", length, *s.MinItems),
+		})
+	}
+	if s.MaxItems != nil && *s.MaxItems < length {
+		violations = append(violations, Violation{
+			Path:    path,
+			Rule:    "maxItems",
+			Message: fmt.Sprintf("%v items, above the maximum %v", length, *s.MaxItems),
+		})
+	}
+
+	for i, item := range list {
+		violations = append(violations, validate(s.Items, item, path+"["+strconv.Itoa(i)+"]")...)
+	}
+	return violations
+}
+
+// checkObject reports the required properties missing from obj, in the order
+// of s.Required, then the violations of each present property, by name. A
+// property obj has but s does not describe is not checked.
+func checkObject(s *contract.Schema, obj map[string]any, path string) []Violation {
+	violations := []Violation{}
+	for _, required := range s.Required {
+		if _, present := obj[required]; !present {
+			violations = append(violations,
+				Violation{Path: path + "." + required, Rule: "required", Message: fmt.Sprintf("%s is required", required)})
 		}
 	}
 
-	if obj, ok := v.(map[string]any); ok {
-		for _, required := range s.Required {
-			if _, present := obj[required]; !present {
-				violations = append(violations,
-					Violation{Path: path + "." + required, Rule: "required", Message: fmt.Sprintf("%s is required", required)})
-			}
+	for _, p := range slices.Sorted(maps.Keys(s.Properties)) {
+		schema := s.Properties[p]
+		item, present := obj[p]
+		if !present {
+			continue
 		}
-
-		for _, p := range slices.Sorted(maps.Keys(s.Properties)) {
-			schema := s.Properties[p]
-			item, present := obj[p]
-			if !present {
-				continue
-			}
-			violations = append(violations, validate(schema, item, path+"."+p)...)
-		}
+		violations = append(violations, validate(schema, item, path+"."+p)...)
 	}
 	return violations
 }

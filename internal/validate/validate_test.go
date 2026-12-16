@@ -273,3 +273,121 @@ func TestValidateArray(t *testing.T) {
 		})
 	}
 }
+
+func ptr[T any](v T) *T { return &v }
+
+func TestValidateBounds(t *testing.T) {
+	age := &contract.Schema{Type: contract.SchemaTypeInteger, Min: ptr(0.0), Max: ptr(127.0)}
+	price := &contract.Schema{Type: contract.SchemaTypeNumber, Min: ptr(0.5)}
+	name := &contract.Schema{Type: contract.SchemaTypeString, MinLength: ptr[uint64](2), MaxLength: ptr[uint64](4)}
+	tags := &contract.Schema{
+		Type:     contract.SchemaTypeArray,
+		Items:    &contract.Schema{Type: contract.SchemaTypeInteger},
+		MinItems: ptr[uint64](1),
+		MaxItems: ptr[uint64](2),
+	}
+	at := func(rule string) []pathRule { return []pathRule{{"$", rule}} }
+
+	tests := []struct {
+		name   string
+		schema *contract.Schema
+		doc    string
+		want   []pathRule // nil means valid
+	}{
+		// Minimum and maximum are inclusive.
+		{"at the minimum", age, `0`, nil},
+		{"at the maximum", age, `127`, nil},
+		{"below the minimum", age, `-1`, at("minimum")},
+		{"above the maximum", age, `128`, at("maximum")},
+		{"number below a fractional minimum", price, `0.49`, at("minimum")},
+		{"no bounds", &contract.Schema{Type: contract.SchemaTypeInteger}, `-9007199254740991`, nil},
+
+		// A length counts characters, not bytes: "ação" is 4 runes, 6 bytes.
+		{"at the min length", name, `"ab"`, nil},
+		{"at the max length, multibyte", name, `"ação"`, nil},
+		{"below the min length", name, `"a"`, at("minLength")},
+		{"above the max length", name, `"abcde"`, at("maxLength")},
+		{"empty string", name, `""`, at("minLength")},
+
+		// The array's own rules come before the rules of its items.
+		{"at the min items", tags, `[1]`, nil},
+		{"below the min items", tags, `[]`, at("minItems")},
+		{"above the max items", tags, `[1,2,3]`, at("maxItems")},
+		{"above the max items, wrong item", tags, `[1,"x",3]`, []pathRule{{"$", "maxItems"}, {"$[1]", "type"}}},
+
+		// A value of the wrong type gets only the type violation.
+		{"string for a bounded integer", age, `"200"`, at("type")},
+
+		// null in a nullable schema has no length or bounds.
+		{"null, nullable bounded", &contract.Schema{Type: contract.SchemaTypeString, Nullable: true, MinLength: ptr[uint64](2)}, `null`, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := pathRules(Validate(tt.schema, decode(t, tt.doc)))
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("Validate(%s) = %v, want %v", tt.doc, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestValidateEnum(t *testing.T) {
+	status := &contract.Schema{Type: contract.SchemaTypeString, Enum: []any{"available", "pending", "sold"}}
+	level := &contract.Schema{Type: contract.SchemaTypeInteger, Enum: []any{1.0, 2.0, 3.0}}
+	at := func(rule string) []pathRule { return []pathRule{{"$", rule}} }
+
+	tests := []struct {
+		name   string
+		schema *contract.Schema
+		doc    string
+		want   []pathRule // nil means valid
+	}{
+		{"string in the enum", status, `"sold"`, nil},
+		{"string not in the enum", status, `"lost"`, at("enum")},
+		{"case matters", status, `"Sold"`, at("enum")},
+		{"number in the enum", level, `2`, nil},
+		{"number not in the enum", level, `4`, at("enum")},
+		{"wrong type gets only the type violation", status, `7`, at("type")},
+
+		// The length is checked before the enum.
+		{
+			"too short and not in the enum",
+			&contract.Schema{Type: contract.SchemaTypeString, MinLength: ptr[uint64](3), Enum: []any{"abcd"}},
+			`"ab"`,
+			[]pathRule{{"$", "minLength"}, {"$", "enum"}},
+		},
+
+		// null is accepted by a nullable schema even when the enum does not
+		// list it.
+		{"null, nullable enum", &contract.Schema{Type: contract.SchemaTypeString, Nullable: true, Enum: []any{"a"}}, `null`, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := pathRules(Validate(tt.schema, decode(t, tt.doc)))
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("Validate(%s) = %v, want %v", tt.doc, got, tt.want)
+			}
+		})
+	}
+}
+
+// Comparing two interfaces with == panics when both hold the same type and
+// that type is not comparable, as maps and slices are. An enum of objects
+// must not make the validator panic.
+func TestValidateEnumOfObjects(t *testing.T) {
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("Validate panicked: %v", r)
+		}
+	}()
+	schema := &contract.Schema{
+		Type: contract.SchemaTypeObject,
+		Enum: []any{map[string]any{"a": 1.0}, map[string]any{"a": 2.0}},
+	}
+	if got := pathRules(Validate(schema, decode(t, `{"a":2}`))); len(got) != 0 {
+		t.Errorf(`Validate({"a":2}) = %v, want valid`, got)
+	}
+	if got, want := pathRules(Validate(schema, decode(t, `{"a":3}`))), []pathRule{{"$", "enum"}}; !slices.Equal(got, want) {
+		t.Errorf(`Validate({"a":3}) = %v, want %v`, got, want)
+	}
+}

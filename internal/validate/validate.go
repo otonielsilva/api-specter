@@ -4,7 +4,9 @@ package validate
 
 import (
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 
 	"github.com/otonielsilva/api-specter/internal/contract"
 )
@@ -25,6 +27,12 @@ type Violation struct {
 // schema, or one without a type, accepts every value. null fits only a schema
 // of type null or a nullable one.
 func Validate(s *contract.Schema, v any) []Violation {
+	return validate(s, v, "$")
+}
+
+// validate is Validate for the value at path, so that violations deep in a
+// document carry where they are.
+func validate(s *contract.Schema, v any, path string) []Violation {
 	violations := []Violation{}
 
 	if s == nil || s.Type == "" {
@@ -37,10 +45,29 @@ func Validate(s *contract.Schema, v any) []Violation {
 
 	if !fits(s.Type, v) {
 		violations = append(violations, Violation{
-			Path:    "$",
+			Path:    path,
 			Rule:    "type",
 			Message: fmt.Sprintf("expected %s, got %T %v", s.Type, v, v),
 		})
+		return violations
+	}
+
+	if obj, ok := v.(map[string]any); ok {
+		for _, required := range s.Required {
+			if _, present := obj[required]; !present {
+				violations = append(violations,
+					Violation{Path: path + "." + required, Rule: "required", Message: fmt.Sprintf("%s is required", required)})
+			}
+		}
+
+		for _, p := range slices.Sorted(maps.Keys(s.Properties)) {
+			schema := s.Properties[p]
+			item, present := obj[p]
+			if !present {
+				continue
+			}
+			violations = append(violations, validate(schema, item, path+"."+p)...)
+		}
 	}
 	return violations
 }
@@ -50,9 +77,8 @@ func Validate(s *contract.Schema, v any) []Violation {
 func fits(t contract.SchemaType, v any) bool {
 	switch t {
 	case contract.SchemaTypeObject:
-		if _, ok := v.(map[string]any); ok {
-			return true
-		}
+		_, ok := v.(map[string]any)
+		return ok
 	case contract.SchemaTypeArray:
 		_, ok := v.([]any)
 		return ok

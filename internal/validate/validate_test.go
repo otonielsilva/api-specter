@@ -122,3 +122,96 @@ func TestValidateUnexpectedGoValue(t *testing.T) {
 		t.Errorf("Validate(struct{}{}) = %v, want %v", pathRules(got), want)
 	}
 }
+
+func TestValidateObject(t *testing.T) {
+	integer := &contract.Schema{Type: contract.SchemaTypeInteger}
+	str := &contract.Schema{Type: contract.SchemaTypeString}
+	pet := &contract.Schema{
+		Type: contract.SchemaTypeObject,
+		Properties: map[string]*contract.Schema{
+			"name": str,
+			"age":  integer,
+			"tag":  str,
+		},
+		Required: []string{"name", "age"},
+	}
+	owner := &contract.Schema{
+		Type: contract.SchemaTypeObject,
+		Properties: map[string]*contract.Schema{
+			"name": str,
+			"pet":  pet,
+		},
+		Required: []string{"pet"},
+	}
+
+	tests := []struct {
+		name   string
+		schema *contract.Schema
+		doc    string
+		want   []pathRule // nil means valid
+	}{
+		{"all present", pet, `{"name":"Rex","age":3,"tag":"dog"}`, nil},
+		{"optional missing", pet, `{"name":"Rex","age":3}`, nil},
+		{"extra property is ignored", pet, `{"name":"Rex","age":3,"color":"brown"}`, nil},
+
+		// A missing property is reported at its own path, not at the object.
+		{"required missing", pet, `{"name":"Rex"}`, []pathRule{{"$.age", "required"}}},
+		{"empty object", pet, `{}`, []pathRule{{"$.name", "required"}, {"$.age", "required"}}},
+
+		// A present property is checked against its own schema.
+		{"property of the wrong type", pet, `{"name":"Rex","age":"3"}`, []pathRule{{"$.age", "type"}}},
+		{"optional of the wrong type", pet, `{"name":"Rex","age":3,"tag":7}`, []pathRule{{"$.tag", "type"}}},
+
+		// null is present: it is checked as a value, not reported as missing.
+		{"required null", pet, `{"name":"Rex","age":null}`, []pathRule{{"$.age", "type"}}},
+
+		// Nested objects build the path one name at a time.
+		{"nested valid", owner, `{"pet":{"name":"Rex","age":3}}`, nil},
+		{"nested wrong type", owner, `{"pet":{"name":"Rex","age":3.5}}`, []pathRule{{"$.pet.age", "type"}}},
+		{"nested required missing", owner, `{"pet":{"age":3}}`, []pathRule{{"$.pet.name", "required"}}},
+		{"nested object of the wrong type", owner, `{"pet":"Rex"}`, []pathRule{{"$.pet", "type"}}},
+
+		// A value of the wrong type is not looked into: one violation, not one
+		// per required property.
+		{"array for an object", pet, `[]`, []pathRule{{"$", "type"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := pathRules(Validate(tt.schema, decode(t, tt.doc)))
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("Validate(%s) = %v, want %v", tt.doc, got, tt.want)
+			}
+		})
+	}
+}
+
+// The order of the violations must not depend on map iteration, which Go
+// randomises: the same input gives the same report on every run. Missing
+// properties come first, in the order of Required; then the violations of the
+// present properties, by property name.
+func TestValidateObjectOrder(t *testing.T) {
+	str := &contract.Schema{Type: contract.SchemaTypeString}
+	schema := &contract.Schema{
+		Type: contract.SchemaTypeObject,
+		Properties: map[string]*contract.Schema{
+			"a": str, "b": str, "c": str, "d": str, "e": str, "z": str, "y": str,
+		},
+		Required: []string{"z", "y"},
+	}
+	doc := `{"e":1,"a":1,"d":1,"c":1,"b":1}`
+	want := []pathRule{
+		{"$.z", "required"},
+		{"$.y", "required"},
+		{"$.a", "type"},
+		{"$.b", "type"},
+		{"$.c", "type"},
+		{"$.d", "type"},
+		{"$.e", "type"},
+	}
+	for range 20 {
+		got := pathRules(Validate(schema, decode(t, doc)))
+		if !slices.Equal(got, want) {
+			t.Fatalf("Validate(%s) = %v, want %v", doc, got, want)
+		}
+	}
+}

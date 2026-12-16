@@ -215,3 +215,61 @@ func TestValidateObjectOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateArray(t *testing.T) {
+	integer := &contract.Schema{Type: contract.SchemaTypeInteger}
+	arrayOf := func(items *contract.Schema) *contract.Schema {
+		return &contract.Schema{Type: contract.SchemaTypeArray, Items: items}
+	}
+	pet := &contract.Schema{
+		Type: contract.SchemaTypeObject,
+		Properties: map[string]*contract.Schema{
+			"name": {Type: contract.SchemaTypeString},
+			"age":  integer,
+		},
+		Required: []string{"name", "age"},
+	}
+	owner := &contract.Schema{
+		Type:       contract.SchemaTypeObject,
+		Properties: map[string]*contract.Schema{"pets": arrayOf(pet)},
+	}
+
+	tests := []struct {
+		name   string
+		schema *contract.Schema
+		doc    string
+		want   []pathRule // nil means valid
+	}{
+		{"valid items", arrayOf(integer), `[1,2,3]`, nil},
+		{"empty array", arrayOf(integer), `[]`, nil},
+
+		// Each item is checked against Items, at a path with its index.
+		{"one wrong item", arrayOf(integer), `[1,"2",3]`, []pathRule{{"$[1]", "type"}}},
+		{"wrong items in index order", arrayOf(integer), `["a",2,"c"]`, []pathRule{{"$[0]", "type"}, {"$[2]", "type"}}},
+
+		// An array without Items accepts any item.
+		{"no items schema", arrayOf(nil), `[1,"a",null,{}]`, nil},
+
+		// null is an item like any other.
+		{"null item", arrayOf(integer), `[null]`, []pathRule{{"$[0]", "type"}}},
+		{"null item, nullable", arrayOf(&contract.Schema{Type: contract.SchemaTypeInteger, Nullable: true}), `[null]`, nil},
+
+		// Items that are objects, and arrays of arrays.
+		{"object item missing a property", arrayOf(pet), `[{"name":"Rex","age":3},{"name":"Bo"}]`, []pathRule{{"$[1].age", "required"}}},
+		{"array of arrays", arrayOf(arrayOf(integer)), `[[1],[2,"x"]]`, []pathRule{{"$[1][1]", "type"}}},
+
+		// An array inside an object: the example in the Violation doc comment.
+		{"array in an object", owner, `{"pets":[{"name":"Rex","age":"old"}]}`, []pathRule{{"$.pets[0].age", "type"}}},
+
+		// A value of the wrong type is not looked into.
+		{"object for an array", arrayOf(integer), `{"0":"a"}`, []pathRule{{"$", "type"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := pathRules(Validate(tt.schema, decode(t, tt.doc)))
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("Validate(%s) = %v, want %v", tt.doc, got, tt.want)
+			}
+		})
+	}
+}

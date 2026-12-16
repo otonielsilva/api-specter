@@ -7,6 +7,7 @@ import (
 	"maps"
 	"math"
 	"slices"
+	"strconv"
 
 	"github.com/otonielsilva/api-specter/internal/contract"
 )
@@ -50,6 +51,12 @@ func validate(s *contract.Schema, v any, path string) []Violation {
 			Message: fmt.Sprintf("expected %s, got %T %v", s.Type, v, v),
 		})
 		return violations
+	}
+
+	if list, ok := v.([]any); ok {
+		for i, item := range list {
+			violations = append(violations, validate(s.Items, item, path+"["+strconv.Itoa(i)+"]")...)
+		}
 	}
 
 	if obj, ok := v.(map[string]any); ok {

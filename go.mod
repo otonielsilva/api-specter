@@ -3,7 +3,7 @@ module github.com/otonielsilva/api-specter
 go 1.27
 
 require (
-	github.com/getkin/kin-openapi v0.153.0
+	github.com/getkin/kin-openapi v0.154.0
 	github.com/joho/godotenv v1.5.1
 	golang.org/x/net v0.65.0
 )

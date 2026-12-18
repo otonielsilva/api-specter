@@ -338,3 +338,22 @@ func TestParseOpenAPITags(t *testing.T) {
 		t.Errorf("untagged operation: Tags = %q, want none", tags)
 	}
 }
+
+// The numbers of an enum must be float64, the type encoding/json gives the
+// numbers of a body, so that a value from a response can equal one of them.
+func TestParseOpenAPIEnumNumbersAreFloat64(t *testing.T) {
+	c, err := ParseOpenAPI(context.Background(), "testdata/enum-numbers.yaml")
+	if err != nil {
+		t.Fatalf("ParseOpenAPI() error = %v", err)
+	}
+	props := c.Operations[0].Bodies["application/json"].Properties
+	for name, want := range map[string][]any{
+		"level": {1.0, 2.0, 3.0},
+		"ratio": {0.5, 1.0},
+	} {
+		got := props[name].Enum
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: Enum = %#v, want %#v", name, got, want)
+		}
+	}
+}

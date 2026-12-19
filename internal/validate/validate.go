@@ -92,9 +92,9 @@ func checkEnum(s *contract.Schema, v any, path string) []Violation {
 // checkString reports the length bounds of s that str is outside of. Both
 // bounds are inclusive, and the length counts characters (runes), not bytes:
 // "ação" is 4 long, though it takes 6 bytes.
-func checkString(s *contract.Schema, n string, path string) []Violation {
+func checkString(s *contract.Schema, str string, path string) []Violation {
 	violations := []Violation{}
-	length := uint64(utf8.RuneCountInString(n)) //nolint:gosec // a count is never negative
+	length := uint64(utf8.RuneCountInString(str)) //nolint:gosec // a count is never negative
 	if s.MinLength != nil && *s.MinLength > length {
 		violations = append(violations, Violation{
 			Path:    path,

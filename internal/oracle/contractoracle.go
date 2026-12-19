@@ -78,27 +78,37 @@ func classify(ex *Exchange) (cat Category, ok bool) {
 	return CategoryExpected, true
 }
 
-// documented reports whether responses, the Responses of an operation, lists
-// status. The keys are as OpenAPI writes them and are searched in this order:
-// the exact status ("404"), the class of the status ("4XX", with a capital X as
-// the specification says) and "default", which matches any status. A key whose
-// value is nil still counts. A nil or empty map documents nothing.
+// documented reports whether responseFor finds a response for status.
 //
 // It only answers whether the status is listed. Whether a 5xx is an error even
 // when listed is a rule of classify.
 func documented(responses map[string]*contract.Response, status int) bool {
+	_, ok := responseFor(responses, status)
+	return ok
+}
+
+// responseFor returns the response that responses, the Responses of an
+// operation, gives for status, and whether there is one. The keys are as
+// OpenAPI writes them and are searched in this order: the exact status
+// ("404"), the class of the status ("4XX", with a capital X as the
+// specification says) and "default", which matches any status. A nil or empty
+// map documents nothing.
+//
+// A key whose value is nil still counts, so the result can be (nil, true):
+// callers that read the response must check it.
+func responseFor(responses map[string]*contract.Response, status int) (*contract.Response, bool) {
 	// Reading a nil map is safe in Go and finds nothing, so there is no nil
 	// check.
-	if _, found := responses[strconv.Itoa(status)]; found {
-		return true
+	if r, found := responses[strconv.Itoa(status)]; found {
+		return r, true
 	}
 
 	// 404 / 100 is 4: integer division gives the class of the status.
 	class := status / 100
-	if _, found := responses[strconv.Itoa(class)+"XX"]; found {
-		return true
+	if r, found := responses[strconv.Itoa(class)+"XX"]; found {
+		return r, true
 	}
 
-	_, found := responses["default"]
-	return found
+	r, found := responses["default"]
+	return r, found
 }

@@ -152,12 +152,27 @@ func runCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	e := executor.New(config)
 
 	report, err := e.Run(ctx, p, doc)
+	// A run that stopped early, by Ctrl+C for example, still returns what it
+	// found until then, so the report comes before the error.
+	if err == nil || len(report.Operations) > 0 {
+		printReport(stdout, report)
+	}
 	if err != nil {
 		return fmt.Errorf("run: %w", err)
 	}
 
+	if len(report.Findings) > 0 {
+		return fmt.Errorf("run: %d findings: %w", len(report.Findings), ErrFindings)
+	}
+
+	return nil
+}
+
+// printReport writes the findings, the count of operations by status and why
+// each skipped operation was not sent.
+func printReport(w io.Writer, report executor.Report) {
 	for _, f := range report.Findings {
-		fmt.Fprintf(stdout, "%s: %s: %s\n", f.Oracle, f.Operation, f.Message)
+		fmt.Fprintf(w, "%s: %s: %s\n", f.Oracle, f.Operation, f.Message)
 	}
 
 	passed := 0
@@ -173,7 +188,7 @@ func runCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 			skipped++
 		}
 	}
-	fmt.Fprintf(stdout, "%d operations: %d passed, %d failed, %d skipped\n", len(report.Operations),
+	fmt.Fprintf(w, "%d operations: %d passed, %d failed, %d skipped\n", len(report.Operations),
 		passed, failed, skipped)
 	// Every skipped operation says why, so the user sees what was not tested
 	// without --verbose.
@@ -185,14 +200,8 @@ func runCmd(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 		if op.Detail != "" {
 			line += ": " + op.Detail
 		}
-		fmt.Fprintln(stdout, line)
+		fmt.Fprintln(w, line)
 	}
-
-	if len(report.Findings) > 0 {
-		return fmt.Errorf("run: %d findings: %w", len(report.Findings), ErrFindings)
-	}
-
-	return nil
 }
 
 // isLoopBack reports whether u points to this machine: localhost, any

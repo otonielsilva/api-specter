@@ -97,6 +97,11 @@ func New(cfg Config) *Executor {
 // A failed request is not a failed run: transport errors and non-2xx
 // responses are exchanges for the oracles to judge. Run returns an error
 // only when it cannot continue.
+//
+// The Report is valid even when the error is not nil: it holds what was found
+// until then. When ctx is cancelled, the operations that got no response are
+// in it as SkipCancelled, and the request that was cut short is not judged:
+// specter gave up on it, so it says nothing about the API.
 func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) (Report, error) {
 	report := Report{
 		Findings:   []oracle.Finding{},
@@ -136,11 +141,20 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 		report.Operations = append(report.Operations, result)
 	}
 
+	// cancelled ends a cancelled run: it records the operations from index
+	// from on as not sent and returns the partial report with the cause.
+	cancelled := func(from int) (Report, error) {
+		for _, rest := range p.Order[from:] {
+			skip(rest, SkipCancelled, nil)
+		}
+		return report, fmt.Errorf("executor: %w", ctx.Err())
+	}
+
 	for i, id := range p.Order {
 		// Stop when the run is cancelled; otherwise every remaining request
 		// would fail and be reported as a finding.
-		if err := ctx.Err(); err != nil {
-			return report, fmt.Errorf("executor: %w", err)
+		if ctx.Err() != nil {
+			return cancelled(i)
 		}
 
 		// The budget is spent: stop and return what was found so far. Reaching
@@ -203,6 +217,11 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 			skip(id, SkipUnbuildable, exchange.Err)
 			continue
 		}
+		// The run was cancelled while the request was in flight. A timeout of
+		// the request itself does not get here: it only ends the context of do.
+		if ctx.Err() != nil && exchange.Response == nil {
+			return cancelled(i)
+		}
 		// A request handed to the client costs budget, even when the transport
 		// then failed.
 		sent++
@@ -210,6 +229,8 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 		// The operation failed when it adds a finding, from the base or from
 		// a variant.
 		before := len(report.Findings)
+		// interrupted is set when the run is cancelled among the variants.
+		interrupted := false
 		if exchange.Err != nil {
 			// Not fatal: a transport error or a timeout is an exchange, and
 			// the oracles judge it like any other.
@@ -258,6 +279,10 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 			}
 			for _, v := range toBeSent {
 				ex := e.exchange(ctx, op, path, bodyValuesFromProducer, &v)
+				if ctx.Err() != nil && ex.Response == nil {
+					interrupted = true
+					break
+				}
 				if ex.Request != nil {
 					sent++
 				}
@@ -270,6 +295,12 @@ func (e *Executor) Run(ctx context.Context, p *plan.Plan, c *contract.Contract) 
 			status = StatusFailed
 		}
 		report.Operations = append(report.Operations, OperationResult{ID: id, Status: status})
+
+		// The base got a response, so this operation keeps its status and only
+		// the ones after it were not sent.
+		if interrupted {
+			return cancelled(i + 1)
+		}
 	}
 
 	return report, nil

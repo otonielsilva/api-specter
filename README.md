@@ -115,7 +115,8 @@ Options of `run`:
 - `--verbose` logs each request to stderr.
 
 Exit codes: 0 when nothing was found, 3 when the run found something, 2 for a
-usage error and 1 for any other error.
+usage error and 1 for any other error. Ctrl+C ends the run with 1, after
+printing what was found until then.
 
 ## Safety
 

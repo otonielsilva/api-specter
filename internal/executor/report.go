@@ -23,6 +23,7 @@ const (
 	SkipMissingValue SkipReason = "missing value" // a path or body value has no usable value in the Pool
 	SkipUnbuildable  SkipReason = "unbuildable"   // the body, query or a header cannot be built
 	SkipBudget       SkipReason = "budget"        // the budget was spent before it
+	SkipCancelled    SkipReason = "cancelled"     // the run was cancelled before it got a response
 )
 
 // OperationResult is what happened to one operation of the plan.
